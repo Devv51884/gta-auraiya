@@ -1,94 +1,95 @@
 import * as THREE from 'three';
-import { createVehicleClearcoatMaterial } from './graphics/materials.js';
+import { createVehicleClearcoatMaterial, createTireTreadPBR, createBrushedMetalPBR } from './graphics/materials.js';
+import { buildHighPolyBusMesh, buildHighPolySedanMesh, buildHighPolyWheel } from './graphics/procedural.js';
 
 /**
- * Lightweight AI Traffic system for GTA Auraiya.
- * Autonomous low-poly UP Roadways buses, hatchbacks, sedans, and E-Rickshaws
+ * High-Poly Procedural AI Traffic system for GTA Auraiya.
+ * Autonomous UP Roadways coach buses, beveled sedans/hatchbacks, and rounded E-Rickshaws
  * cruising cleanly along NH-19, Subhash Chowk, Phaphund/Jalaun Rd, and outer loops.
  */
 export function createTrafficSystem(scene, materialLib = null) {
   const vehicles = [];
+  const maxAniso = materialLib?.maxAniso || 4;
+  const tirePBR = createTireTreadPBR(maxAniso, 256);
+  const alloyPBR = createBrushedMetalPBR('#cbd5e1', maxAniso, 128);
 
   // Shared PBR materials (ultra-low draw calls!)
-  const tireMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.92 });
-  const glassMat = new THREE.MeshPhysicalMaterial({ color: 0x112538, roughness: 0.1, metalness: 0.65, clearcoat: 1.0, envMapIntensity: 1.5 });
-  const headMat = new THREE.MeshStandardMaterial({ color: 0xfffbeb, emissive: 0xfef08a, emissiveIntensity: 0.65, roughness: 0.2 });
-  const tailMat = new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0xdc2626, emissiveIntensity: 0.55, roughness: 0.2 });
+  const tireMat = new THREE.MeshStandardMaterial({
+    map: tirePBR.map,
+    normalMap: tirePBR.normalMap,
+    roughnessMap: tirePBR.roughnessMap,
+    roughness: 1.0,
+  });
+  const rimMat = new THREE.MeshStandardMaterial({
+    map: alloyPBR.map,
+    normalMap: alloyPBR.normalMap,
+    roughnessMap: alloyPBR.roughnessMap,
+    metalness: 0.85,
+    roughness: 0.55,
+  });
+  const darkMat = new THREE.MeshStandardMaterial({ color: 0x161b24, roughness: 0.72, metalness: 0.25 });
+  const glassMat = new THREE.MeshPhysicalMaterial({ color: 0x0e2032, roughness: 0.08, metalness: 0.72, clearcoat: 1.0, envMapIntensity: 1.6 });
+  const headMat = new THREE.MeshStandardMaterial({ color: 0xfffbeb, emissive: 0xfef08a, emissiveIntensity: 0.7, roughness: 0.16 });
+  const tailMat = new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0xdc2626, emissiveIntensity: 0.55, roughness: 0.18 });
   if (materialLib?.emissiveRegistry) {
     materialLib.emissiveRegistry.headlights.push(headMat);
     materialLib.emissiveRegistry.taillights.push(tailMat);
   }
-  const wheelGeo = new THREE.CylinderGeometry(0.32, 0.32, 0.22, 8);
-  wheelGeo.rotateZ(Math.PI / 2);
 
   function buildTrafficMesh(kind, primaryColor, accentColor = 0xffffff) {
-    const g = new THREE.Group();
-    const pMat = createVehicleClearcoatMaterial(primaryColor, { roughness: 0.26, metalness: 0.22, clearcoat: 0.95 });
-    const aMat = createVehicleClearcoatMaterial(accentColor, { roughness: 0.34, metalness: 0.15, clearcoat: 0.7 });
+    let g = new THREE.Group();
+    const pMat = createVehicleClearcoatMaterial(primaryColor, { roughness: 0.22, metalness: 0.28, clearcoat: 1.0 });
+    const aMat = createVehicleClearcoatMaterial(accentColor, { roughness: 0.3, metalness: 0.18, clearcoat: 0.75 });
 
     let radius = 1.45;
     if (kind === 'bus') {
-      // Iconic Yellow-Blue UP Roadways Bus
-      const body = new THREE.Mesh(new THREE.BoxGeometry(2.35, 2.3, 7.6), pMat);
-      body.position.y = 1.6;
-      body.castShadow = true;
-      const stripe = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.65, 7.64), aMat);
-      stripe.position.y = 1.25;
-      const win = new THREE.Mesh(new THREE.BoxGeometry(2.42, 0.62, 6.8), glassMat);
-      win.position.y = 2.15;
-      const hl = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.2, 0.08), headMat);
-      hl.position.set(0, 0.85, -3.82);
-      const tl = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.2, 0.08), tailMat);
-      tl.position.set(0, 0.85, 3.82);
-      g.add(body, stripe, win, hl, tl);
-      for (const [wx, wz] of [[-1.12, -2.3], [1.12, -2.3], [-1.12, 2.2], [1.12, 2.2]]) {
-        const w = new THREE.Mesh(wheelGeo, tireMat);
-        w.scale.set(1.25, 1.25, 1.25);
-        w.position.set(wx, 0.42, wz);
-        g.add(w);
-      }
-      radius = 2.1;
+      // High-poly UP Roadways Coach Bus with rounded nose, AC pods & LED Hindi destination board!
+      g = buildHighPolyBusMesh(pMat, aMat, glassMat, headMat, tailMat, tireMat, rimMat, darkMat);
+      radius = 2.15;
     } else if (kind === 'rickshaw') {
-      // Small Yellow-Green AI E-Rickshaw (Toto)
-      const lower = new THREE.Mesh(new THREE.BoxGeometry(1.26, 0.55, 2.15), pMat);
-      lower.position.y = 0.55;
+      // Rounded High-Poly AI E-Rickshaw (Toto)
+      const lowerShape = new THREE.Shape();
+      lowerShape.moveTo(-1.05, 0.38);
+      lowerShape.lineTo(0.82, 0.38);
+      lowerShape.quadraticCurveTo(1.08, 0.42, 1.06, 0.96);
+      lowerShape.lineTo(0.72, 1.08);
+      lowerShape.lineTo(0.55, 0.68);
+      lowerShape.lineTo(-0.98, 0.68);
+      lowerShape.lineTo(-1.05, 0.98);
+      lowerShape.closePath();
+      const lowerGeo = new THREE.ExtrudeGeometry(lowerShape, { depth: 1.12, bevelEnabled: true, bevelThickness: 0.08, bevelSize: 0.05, bevelSegments: 3 });
+      lowerGeo.center();
+      lowerGeo.rotateY(Math.PI / 2);
+      const lower = new THREE.Mesh(lowerGeo, pMat);
+      lower.position.y = 0.68;
       lower.castShadow = true;
-      const roof = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.16, 2.15), aMat);
-      roof.position.y = 1.82;
+
+      const roof = new THREE.Mesh(new THREE.BoxGeometry(1.32, 0.12, 2.22), aMat);
+      roof.position.set(0, 1.88, 0.04);
       roof.castShadow = true;
-      const post = new THREE.Mesh(new THREE.BoxGeometry(1.18, 1.15, 0.08), tireMat);
-      post.position.set(0, 1.25, 0.92);
-      const frontGlass = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.62, 0.06), glassMat);
-      frontGlass.position.set(0, 1.38, -0.78);
-      g.add(lower, roof, post, frontGlass);
-      for (const [wx, wz] of [[0, -0.9], [-0.58, 0.86], [0.58, 0.86]]) {
-        const w = new THREE.Mesh(wheelGeo, tireMat);
-        w.scale.set(0.85, 0.85, 0.85);
+      const frontGlass = new THREE.Mesh(new THREE.BoxGeometry(1.06, 0.66, 0.06), glassMat);
+      frontGlass.position.set(0, 1.42, -0.82);
+      frontGlass.rotation.x = 0.18;
+      const hl = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.08, 12), headMat);
+      hl.rotation.x = Math.PI / 2;
+      hl.position.set(0, 0.86, -1.12);
+      g.add(lower, roof, frontGlass, hl);
+
+      for (const [px, pz] of [[-0.56, -0.74], [0.56, -0.74], [-0.58, 1.02], [0.58, 1.02]]) {
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 1.2, 8), darkMat);
+        post.position.set(px, 1.32, pz);
+        g.add(post);
+      }
+      for (const [wx, wz] of [[0, -0.9], [-0.6, 0.86], [0.6, 0.86]]) {
+        const w = buildHighPolyWheel(0.28, 0.17, tireMat, rimMat, darkMat);
         w.position.set(wx, 0.28, wz);
         g.add(w);
       }
       radius = 1.05;
     } else {
-      // Compact Indian Hatchback / Sedan
-      const body = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.72, 3.65), pMat);
-      body.position.y = 0.72;
-      body.castShadow = true;
-      const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.56, 0.62, 2.1), pMat);
-      cabin.position.set(0, 1.34, 0.18);
-      cabin.castShadow = true;
-      const win = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.46, 1.8), glassMat);
-      win.position.set(0, 1.36, 0.18);
-      const hl = new THREE.Mesh(new THREE.BoxGeometry(1.42, 0.16, 0.08), headMat);
-      hl.position.set(0, 0.78, -1.84);
-      const tl = new THREE.Mesh(new THREE.BoxGeometry(1.42, 0.16, 0.08), tailMat);
-      tl.position.set(0, 0.78, 1.84);
-      g.add(body, cabin, win, hl, tl);
-      for (const [wx, wz] of [[-0.86, -1.16], [0.86, -1.16], [-0.86, 1.16], [0.86, 1.16]]) {
-        const w = new THREE.Mesh(wheelGeo, tireMat);
-        w.position.set(wx, 0.34, wz);
-        g.add(w);
-      }
-      radius = 1.45;
+      // High-poly beveled Indian Hatchback / Sedan!
+      g = buildHighPolySedanMesh(pMat, aMat, glassMat, headMat, tailMat, tireMat, rimMat, darkMat);
+      radius = 1.48;
     }
     scene.add(g);
     return { group: g, radius };

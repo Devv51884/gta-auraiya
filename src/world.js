@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { createTireTreadPBR, createBrushedMetalPBR, createDevkaliCourtyardPBR, createVehicleClearcoatMaterial } from './graphics/materials.js';
+import { buildRealDevkaliMandir, buildHighPolyBusMesh } from './graphics/procedural.js';
 
 export const WORLD_HALF = 144;
 export const GROUND_SIZE = 320;
@@ -1200,24 +1202,38 @@ export function buildWorld(scene, renderer, materialLib = null) {
     roadMatOpts.roughness = 1.0;
   }
   const roadPlane = new THREE.Mesh(
-    new THREE.PlaneGeometry(GROUND_SIZE, GROUND_SIZE),
+    new THREE.PlaneGeometry(GROUND_SIZE, GROUND_SIZE, 64, 64),
     new THREE.MeshStandardMaterial(roadMatOpts)
   );
   roadPlane.rotation.x = -Math.PI / 2;
   roadPlane.receiveShadow = true;
   worldGroup.add(roadPlane);
 
-  // 2) NH-19 Concrete Median Dividers (GPU InstancedMesh => 1 draw call!)
+  // 2) High-Poly Beveled NH-19 Jersey Concrete Median Dividers (GPU InstancedMesh => 1 draw call!)
   const dividerMat = new THREE.MeshStandardMaterial({ map: createStripeTexture('#eab308', '#334155', 6), roughness: 0.85 });
+  const jerseyProfile = new THREE.Shape([
+    new THREE.Vector2(-0.56, 0),
+    new THREE.Vector2(0.56, 0),
+    new THREE.Vector2(0.46, 0.22),
+    new THREE.Vector2(0.24, 0.68),
+    new THREE.Vector2(-0.24, 0.68),
+    new THREE.Vector2(-0.46, 0.22),
+  ]);
+  const jerseyGeo = new THREE.ExtrudeGeometry(jerseyProfile, {
+    depth: 1,
+    bevelEnabled: false,
+  });
+  jerseyGeo.rotateY(Math.PI / 2);
+  jerseyGeo.translate(-0.5, 0, 0);
   const dividerSegs = [{ x1: -140, x2: -86 }, { x1: -66, x2: -24.5 }, { x1: 24.5, x2: 64 }, { x1: 84, x2: 140 }];
-  const divInst = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 0.62, 1.1), dividerMat, dividerSegs.length);
+  const divInst = new THREE.InstancedMesh(jerseyGeo, dividerMat, dividerSegs.length);
   dividerSegs.forEach((seg, i) => {
-    dummy.position.set((seg.x1 + seg.x2) / 2, 0.31, 0);
+    dummy.position.set((seg.x1 + seg.x2) / 2, 0, 0);
     dummy.rotation.set(0, 0, 0);
     dummy.scale.set(seg.x2 - seg.x1, 1, 1);
     dummy.updateMatrix();
     divInst.setMatrixAt(i, dummy.matrix);
-    aabbColliders.push({ minX: seg.x1, maxX: seg.x2, minZ: -0.55, maxZ: 0.55, height: 0.62, label: 'NH-19 Divider' });
+    aabbColliders.push({ minX: seg.x1, maxX: seg.x2, minZ: -0.58, maxZ: 0.58, height: 0.7, label: 'NH-19 Divider' });
   });
   divInst.castShadow = true;
   divInst.receiveShadow = true;
@@ -1262,20 +1278,48 @@ export function buildWorld(scene, renderer, materialLib = null) {
     sub: 'मुख्य बाजार • फफूंद रोड • शक्तिपीठ',
     x: 34, z: -86, rotY: 0,
     wallColor: 0xfef3c7, shikharaColor: 0xdc2626, trimColor: 0x991b1b,
-    stoneTex: sandstoneTex, hasPointLight: true, scale: 1.08,
+    stoneTex: sandstoneTex, hasPointLight: true, scale: 1.08, materialLib,
   });
   worldGroup.add(badiDevi.group);
   aabbColliders.push({ minX: 34 - badiDevi.halfW, maxX: 34 + badiDevi.halfW, minZ: -86 - badiDevi.halfD, maxZ: -86 + badiDevi.halfD, height: 16, label: 'Badi Devi Mandir' });
   minimapLandmarks.push({ x: 34, z: -86, type: 'mandir', label: 'Mandir (Badi Devi)' });
 
-  // 5b) Devkali Mahadev Mandir near Yamuna River
-  const devkali = buildMandir({
-    nameHi: 'देवकली महादेव मंदिर',
-    nameEn: 'Devkali Mandir',
-    sub: 'यमुना तट • खानपुर रोड • जय भोलेनाथ',
-    x: 42, z: 88, rotY: Math.PI / 2,
-    wallColor: 0xfaf3e0, shikharaColor: 0xea580c, trimColor: 0x991b1b,
-    stoneTex: sandstoneTex, hasShivling: true, scale: 1.15,
+  // 5b) REAL Devkali Mahadev Mandir near Yamuna River (built directly from real Auraiya photos!)
+  const sharedTirePBR = createTireTreadPBR(maxAniso, 256);
+  const sharedAlloyPBR = createBrushedMetalPBR('#cbd5e1', maxAniso, 128);
+  const devkaliCourtyardPBR = createDevkaliCourtyardPBR(maxAniso, 256);
+  const sharedTireMat = new THREE.MeshStandardMaterial({
+    map: sharedTirePBR.map,
+    normalMap: sharedTirePBR.normalMap,
+    roughnessMap: sharedTirePBR.roughnessMap,
+    roughness: 1.0,
+  });
+  const sharedRimMat = new THREE.MeshStandardMaterial({
+    map: sharedAlloyPBR.map,
+    normalMap: sharedAlloyPBR.normalMap,
+    roughnessMap: sharedAlloyPBR.roughnessMap,
+    metalness: 0.86,
+    roughness: 0.45,
+  });
+  const sharedChromeMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.92, roughness: 0.16 });
+  const devkaliSignTex = createBannerSignTexture(
+    'देवकली मंदिर • औरैया',
+    'Devkali Mahadev Mandir',
+    '#991b1b',
+    '#fde047',
+    'यमुना तट • जय भोलेनाथ'
+  );
+  const devkali = buildRealDevkaliMandir({
+    x: 42,
+    z: 88,
+    rotY: -Math.PI / 2,
+    courtyardPBR: devkaliCourtyardPBR,
+    stoneTex: sandstoneTex,
+    materialLib,
+    signTex: devkaliSignTex,
+    tireMat: sharedTireMat,
+    rimMat: sharedRimMat,
+    chromeMat: sharedChromeMat,
   });
   worldGroup.add(devkali.group);
   aabbColliders.push({ minX: 42 - devkali.halfD, maxX: 42 + devkali.halfD, minZ: 88 - devkali.halfW, maxZ: 88 + devkali.halfW, height: 16, label: 'Devkali Mahadev Mandir' });
@@ -1288,7 +1332,7 @@ export function buildWorld(scene, renderer, materialLib = null) {
     sub: 'मंडी गेट के सामने • कानपुर रोड',
     x: 48, z: -32, rotY: Math.PI / 2,
     wallColor: 0xf8fafc, shikharaColor: 0xffffff, trimColor: 0xd97706,
-    stoneTex: sandstoneTex, domeStyle: true, scale: 0.94,
+    stoneTex: sandstoneTex, domeStyle: true, scale: 0.94, materialLib,
   });
   worldGroup.add(saiMandir.group);
   aabbColliders.push({ minX: 48 - saiMandir.halfD, maxX: 48 + saiMandir.halfD, minZ: -32 - saiMandir.halfW, maxZ: -32 + saiMandir.halfW, height: 13, label: 'Sai Mandir' });
@@ -1381,13 +1425,23 @@ export function buildWorld(scene, renderer, materialLib = null) {
     const p = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.28, 5.4, 8), pillarMat);
     p.position.set(px, 2.7, pz); busStandGroup.add(p);
   }
-  const bBody = new THREE.Mesh(new THREE.BoxGeometry(2.6, 2.8, 9.2), new THREE.MeshStandardMaterial({ color: 0xfacc15 }));
-  bBody.position.set(1.5, 1.8, -1.5); bBody.castShadow = true;
-  const bStripe = new THREE.Mesh(new THREE.BoxGeometry(2.68, 0.75, 9.26), new THREE.MeshStandardMaterial({ color: 0x1e3a8a }));
-  bStripe.position.set(1.5, 1.35, -1.5);
+  const busGlassMat = new THREE.MeshPhysicalMaterial({ color: 0x0e2032, roughness: 0.08, metalness: 0.72, clearcoat: 1.0 });
+  const busHeadMat = new THREE.MeshStandardMaterial({ color: 0xfffbeb, emissive: 0xfef08a, emissiveIntensity: 0.55 });
+  const busTailMat = new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0xdc2626, emissiveIntensity: 0.45 });
+  const parkedBus = buildHighPolyBusMesh(
+    createVehicleClearcoatMaterial(0xfacc15, { roughness: 0.24, clearcoat: 1.0 }),
+    createVehicleClearcoatMaterial(0x1e3a8a, { roughness: 0.3, clearcoat: 0.8 }),
+    busGlassMat,
+    busHeadMat,
+    busTailMat,
+    sharedTireMat,
+    sharedRimMat,
+    new THREE.MeshStandardMaterial({ color: 0x161b24, roughness: 0.72 })
+  );
+  parkedBus.position.set(1.5, 0, -1.5);
   const bsSign = new THREE.Mesh(new THREE.PlaneGeometry(8.5, 2.2), makeLandmarkSignMat('औरैया रोडवेज बस अड्डा', 'Auraiya Bus Stand', '#1e3a8a', '#facc15', 'कानपुर • इटावा • दिल्ली'));
   bsSign.position.set(8.1, 6.2, 0); bsSign.rotation.y = Math.PI / 2;
-  busStandGroup.add(bBody, bStripe, bsSign);
+  busStandGroup.add(parkedBus, bsSign);
   worldGroup.add(busStandGroup);
   aabbColliders.push({ minX: -112, maxX: -96, minZ: 17, maxZ: 39, height: 6, label: 'Bus Stand Auraiya' });
   minimapLandmarks.push({ x: -104, z: 28, type: 'bus', label: 'Bus Stand' });
@@ -1639,7 +1693,21 @@ export function buildWorld(scene, renderer, materialLib = null) {
 
   addInst(box1, new THREE.MeshStandardMaterial({ map: sandstoneTex, color: 0xd5cbb8, roughness: 0.9 }), parapetMats, true);
   addInst(box1, new THREE.MeshStandardMaterial({ map: sandstoneTex, color: 0xded6c5, roughness: 0.88 }), mumtyMats, true);
-  addInst(new THREE.CylinderGeometry(0.68, 0.72, 1.38, 10), new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.48 }), tankMats, true);
+  const sintexPts = [
+    new THREE.Vector2(0, -0.68),
+    new THREE.Vector2(0.7, -0.68),
+    new THREE.Vector2(0.72, -0.45),
+    new THREE.Vector2(0.67, -0.35),
+    new THREE.Vector2(0.72, -0.15),
+    new THREE.Vector2(0.67, 0.05),
+    new THREE.Vector2(0.72, 0.25),
+    new THREE.Vector2(0.67, 0.45),
+    new THREE.Vector2(0.62, 0.56),
+    new THREE.Vector2(0.32, 0.64),
+    new THREE.Vector2(0.28, 0.72),
+    new THREE.Vector2(0, 0.74),
+  ];
+  addInst(new THREE.LatheGeometry(sintexPts, 18), new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.42, metalness: 0.15 }), tankMats, true);
   addInst(box1, new THREE.MeshStandardMaterial({ color: 0xc2b8a5, roughness: 0.9 }), stepMats, false, true);
   addInst(box1, new THREE.MeshStandardMaterial({ color: 0xded3be, roughness: 0.85 }), balconySlabMats, true, true);
   addInst(box1, new THREE.MeshStandardMaterial({ color: 0xd3c8b2, roughness: 0.85 }), chhajjaMats, true);
@@ -1685,15 +1753,21 @@ export function buildWorld(scene, renderer, materialLib = null) {
     treePositions.push([-130 - rng() * 8, z, 1.25 + rng() * 0.4]);
     treePositions.push([128 + rng() * 8, z, 1.25 + rng() * 0.4]);
   }
-  const trunkInst = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.24, 0.38, 3.2, 6), new THREE.MeshStandardMaterial({ color: 0x5c3e24, roughness: 0.95 }), treePositions.length);
-  const crownInst = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(2.15, 0), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85, flatShading: true }), treePositions.length * 2);
+  const trunkPts = [
+    new THREE.Vector2(0.42, -1.6),
+    new THREE.Vector2(0.31, -0.9),
+    new THREE.Vector2(0.25, 0.2),
+    new THREE.Vector2(0.2, 1.6),
+  ];
+  const trunkInst = new THREE.InstancedMesh(new THREE.LatheGeometry(trunkPts, 12), new THREE.MeshStandardMaterial({ color: 0x5c3e24, roughness: 0.94 }), treePositions.length);
+  const crownInst = new THREE.InstancedMesh(new THREE.SphereGeometry(2.05, 14, 10), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.84 }), treePositions.length * 2);
   const tColor = new THREE.Color(), greens = [0x2d8a3e, 0x3da34d, 0x267339, 0x4b9e3f, 0x368c32];
   treePositions.forEach(([tx, tz, sc], i) => {
     dummy.position.set(tx, 1.6 * sc, tz); dummy.rotation.set(0, rng() * Math.PI, 0); dummy.scale.set(sc, sc, sc); dummy.updateMatrix();
     trunkInst.setMatrixAt(i, dummy.matrix);
-    dummy.position.set(tx, 3.8 * sc, tz); dummy.scale.set(sc * 1.08, sc * 0.82, sc * 1.08); dummy.updateMatrix();
+    dummy.position.set(tx, 3.8 * sc, tz); dummy.scale.set(sc * 1.12, sc * 0.84, sc * 1.12); dummy.updateMatrix();
     crownInst.setMatrixAt(i * 2, dummy.matrix); tColor.setHex(greens[i % greens.length]); crownInst.setColorAt(i * 2, tColor);
-    dummy.position.set(tx + 0.5 * sc, 4.9 * sc, tz - 0.35 * sc); dummy.scale.set(sc * 0.72, sc * 0.66, sc * 0.72); dummy.updateMatrix();
+    dummy.position.set(tx + 0.52 * sc, 4.95 * sc, tz - 0.36 * sc); dummy.scale.set(sc * 0.74, sc * 0.68, sc * 0.74); dummy.updateMatrix();
     crownInst.setMatrixAt(i * 2 + 1, dummy.matrix); tColor.setHex(greens[(i + 2) % greens.length]); crownInst.setColorAt(i * 2 + 1, tColor);
   });
   trunkInst.castShadow = true; crownInst.castShadow = true; crownInst.instanceColor.needsUpdate = true;
@@ -1720,8 +1794,15 @@ export function buildWorld(scene, renderer, materialLib = null) {
   poleRows.push(marketL, marketR);
 
   const allPoles = poleRows.flat();
-  const poleInst = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.08, 0.12, 6.8, 6), new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.65 }), allPoles.length);
-  const armInst = new THREE.InstancedMesh(new THREE.BoxGeometry(1.1, 0.1, 0.1), new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.7 }), allPoles.length);
+  const polePts = [
+    new THREE.Vector2(0.24, -3.4),
+    new THREE.Vector2(0.21, -2.7),
+    new THREE.Vector2(0.13, -2.4),
+    new THREE.Vector2(0.1, 1.2),
+    new THREE.Vector2(0.075, 3.4),
+  ];
+  const poleInst = new THREE.InstancedMesh(new THREE.LatheGeometry(polePts, 12), new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.72, roughness: 0.36 }), allPoles.length);
+  const armInst = new THREE.InstancedMesh(new THREE.BoxGeometry(1.1, 0.1, 0.1), new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.75, roughness: 0.35 }), allPoles.length);
   const lampBulbMat = new THREE.MeshStandardMaterial({ color: 0xfff8dc, emissive: 0xfde68a, emissiveIntensity: 0.45 });
   materialLib?.emissiveRegistry?.lamps?.push(lampBulbMat);
   const lampInst = new THREE.InstancedMesh(new THREE.BoxGeometry(0.65, 0.14, 0.28), lampBulbMat, allPoles.length);

@@ -1,11 +1,13 @@
 import * as THREE from 'three';
 import { resolveWorldCollisions } from './world.js';
+import { buildHighPolyCharacter } from './graphics/procedural.js';
+import { createFabricPBR } from './graphics/materials.js';
 
 /**
- * Third-person low-poly player controller with:
- * - WASD movement relative to camera yaw
- * - Shift to sprint
- * - Space jump (on foot)
+ * Third-person high-poly procedural player controller with:
+ * - Sculpted organic character (styled hair, full beard, sunglasses, collared polo, denim jeans, striped sneakers)
+ * - Procedural woven polo & twill denim PBR textures
+ * - WASD movement relative to camera yaw, Shift sprint, Space jump
  * - Smooth articulated walk/sprint procedural animation
  * - Circle-vs-AABB & roundabout collision resolution
  */
@@ -13,102 +15,60 @@ export function createPlayer(scene, startX = 0, startZ = 32.5) {
   const group = new THREE.Group();
   group.position.set(startX, 0, startZ);
 
-  // Materials (vibrant streetwear fit matching sunny daytime UP town)
-  const skinMat = new THREE.MeshStandardMaterial({ color: 0xc68652, roughness: 0.78 });
-  const hairMat = new THREE.MeshStandardMaterial({ color: 0x1e1b18, roughness: 0.9 });
-  const shirtMat = new THREE.MeshStandardMaterial({ color: 0x0ea5e9, roughness: 0.65 }); // bright sky-teal polo
-  const collarMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.6 });
-  const pantsMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.85 }); // dark jeans
-  const shoeMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.7 });
-  const watchMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.4, metalness: 0.6 });
+  // Procedural PBR materials (matching user reference photos: sky-blue polo, dark jeans, white striped sneakers, beard & shades!)
+  const poloPBR = createFabricPBR('#2596e8', '#1169ad', 4, 128, false);
+  const denimPBR = createFabricPBR('#1f3154', '#0e192e', 4, 128, true);
 
-  // Body pivot for subtle lean / bobbing
-  const bodyRoot = new THREE.Group();
+  const skinMat = new THREE.MeshStandardMaterial({ color: 0xc28050, roughness: 0.62, metalness: 0.04 });
+  const hairMat = new THREE.MeshStandardMaterial({ color: 0x161414, roughness: 0.86, metalness: 0.05 });
+  const shirtMat = new THREE.MeshStandardMaterial({
+    map: poloPBR.map,
+    normalMap: poloPBR.normalMap,
+    normalScale: new THREE.Vector2(0.55, 0.55),
+    roughnessMap: poloPBR.roughnessMap,
+    roughness: 0.92,
+  });
+  const collarMat = new THREE.MeshStandardMaterial({ color: 0x1b6399, roughness: 0.8 });
+  const jeansMat = new THREE.MeshStandardMaterial({
+    map: denimPBR.map,
+    normalMap: denimPBR.normalMap,
+    normalScale: new THREE.Vector2(0.75, 0.75),
+    roughnessMap: denimPBR.roughnessMap,
+    roughness: 0.95,
+  });
+  const shoeMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.58 });
+  const stripeMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.55 });
+  const watchMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.32, metalness: 0.65 });
+  const shadesMat = new THREE.MeshPhysicalMaterial({
+    color: 0x090d16,
+    roughness: 0.08,
+    metalness: 0.88,
+    clearcoat: 1.0,
+    envMapIntensity: 1.6,
+  });
+
+  const {
+    bodyRoot,
+    leftArmPivot,
+    rightArmPivot,
+    leftLegPivot,
+    rightLegPivot,
+  } = buildHighPolyCharacter({
+    skinMat,
+    hairMat,
+    shirtMat,
+    collarMat,
+    jeansMat,
+    shoeMat,
+    stripeMat,
+    watchMat,
+    shadesMat,
+  });
   group.add(bodyRoot);
-
-  // Torso
-  const torso = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.72, 0.3), shirtMat);
-  torso.position.y = 1.24;
-  torso.castShadow = true;
-  bodyRoot.add(torso);
-
-  // Polo collar stripe
-  const collar = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.1, 0.32), collarMat);
-  collar.position.set(0, 1.56, -0.02);
-  bodyRoot.add(collar);
-
-  // Subtle waist belt
-  const belt = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.08, 0.31), watchMat);
-  belt.position.y = 0.88;
-  bodyRoot.add(belt);
-
-  // Head (facing -Z local forward)
-  const headGroup = new THREE.Group();
-  headGroup.position.set(0, 1.78, 0);
-  const head = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.42, 0.38), skinMat);
-  head.castShadow = true;
-  const hair = new THREE.Mesh(new THREE.BoxGeometry(0.43, 0.18, 0.42), hairMat);
-  hair.position.set(0, 0.16, 0.02);
-  const hairBack = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.24, 0.14), hairMat);
-  hairBack.position.set(0, 0.06, 0.15);
-
-  // Eyes / sunglasses on -Z front face
-  const shadesMat = new THREE.MeshStandardMaterial({ color: 0x090d16, roughness: 0.15, metalness: 0.85 });
-  const shades = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.1, 0.08), shadesMat);
-  shades.position.set(0, 0.02, -0.18);
-  headGroup.add(head, hair, hairBack, shades);
-  bodyRoot.add(headGroup);
-
-  // Limbs pivoted at shoulders/hips for smooth swing
-  const armGeo = new THREE.BoxGeometry(0.18, 0.62, 0.18);
-  const handGeo = new THREE.BoxGeometry(0.15, 0.14, 0.15);
-
-  const leftArmPivot = new THREE.Group();
-  leftArmPivot.position.set(-0.38, 1.54, 0);
-  const leftArm = new THREE.Mesh(armGeo, shirtMat);
-  leftArm.position.y = -0.28;
-  leftArm.castShadow = true;
-  const leftHand = new THREE.Mesh(handGeo, skinMat);
-  leftHand.position.y = -0.6;
-  leftArmPivot.add(leftArm, leftHand);
-
-  const rightArmPivot = new THREE.Group();
-  rightArmPivot.position.set(0.38, 1.54, 0);
-  const rightArm = new THREE.Mesh(armGeo, shirtMat);
-  rightArm.position.y = -0.28;
-  rightArm.castShadow = true;
-  const rightHand = new THREE.Mesh(handGeo, skinMat);
-  rightHand.position.y = -0.6;
-  rightArmPivot.add(rightArm, rightHand);
-
-  const legGeo = new THREE.BoxGeometry(0.22, 0.72, 0.22);
-  const shoeGeo = new THREE.BoxGeometry(0.22, 0.14, 0.32);
-
-  const leftLegPivot = new THREE.Group();
-  leftLegPivot.position.set(-0.15, 0.85, 0);
-  const leftLeg = new THREE.Mesh(legGeo, pantsMat);
-  leftLeg.position.y = -0.36;
-  leftLeg.castShadow = true;
-  const leftShoe = new THREE.Mesh(shoeGeo, shoeMat);
-  leftShoe.position.set(0, -0.76, -0.04);
-  leftShoe.castShadow = true;
-  leftLegPivot.add(leftLeg, leftShoe);
-
-  const rightLegPivot = new THREE.Group();
-  rightLegPivot.position.set(0.15, 0.85, 0);
-  const rightLeg = new THREE.Mesh(legGeo, pantsMat);
-  rightLeg.position.y = -0.36;
-  rightLeg.castShadow = true;
-  const rightShoe = new THREE.Mesh(shoeGeo, shoeMat);
-  rightShoe.position.set(0, -0.76, -0.04);
-  rightShoe.castShadow = true;
-  rightLegPivot.add(rightLeg, rightShoe);
-
-  bodyRoot.add(leftArmPivot, rightArmPivot, leftLegPivot, rightLegPivot);
 
   // Subtle ground contact shadow disc
   const shadowDisc = new THREE.Mesh(
-    new THREE.CircleGeometry(0.42, 14),
+    new THREE.CircleGeometry(0.42, 20),
     new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.24, depthWrite: false })
   );
   shadowDisc.rotation.x = -Math.PI / 2;

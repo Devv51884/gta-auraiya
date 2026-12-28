@@ -519,3 +519,182 @@ export function createVehicleClearcoatMaterial(color, opts = {}) {
     envMapIntensity: opts.envMapIntensity ?? 1.35,
   });
 }
+
+/**
+ * Procedural chevron V-tread Tire PBR set (matches Jeep/SUV/Bus tires!)
+ */
+export function createTireTreadPBR(maxAniso = 4, size = 256) {
+  const albedoC = createCanvas(size);
+  const roughC = createCanvas(size);
+  const actx = albedoC.getContext('2d');
+  const rctx = roughC.getContext('2d');
+  const heights = new Float32Array(size * size);
+
+  actx.fillStyle = '#1b1f26';
+  actx.fillRect(0, 0, size, size);
+  rctx.fillStyle = '#e0e0e0';
+  rctx.fillRect(0, 0, size, size);
+
+  // Diagonal V-chevron tread lugs
+  actx.strokeStyle = '#090b0f';
+  actx.lineWidth = 7;
+  rctx.strokeStyle = '#f5f5f5';
+  rctx.lineWidth = 7;
+  for (let y = -size; y < size * 2; y += 26) {
+    actx.beginPath();
+    actx.moveTo(0, y + 28);
+    actx.lineTo(size * 0.5, y);
+    actx.lineTo(size, y + 28);
+    actx.stroke();
+
+    rctx.beginPath();
+    rctx.moveTo(0, y + 28);
+    rctx.lineTo(size * 0.5, y);
+    rctx.lineTo(size, y + 28);
+    rctx.stroke();
+  }
+  // Center rain channels
+  for (const cx of [size * 0.28, size * 0.5, size * 0.72]) {
+    actx.fillStyle = '#0a0c10';
+    actx.fillRect(cx - 4, 0, 8, size);
+  }
+
+  const aData = actx.getImageData(0, 0, size, size).data;
+  for (let i = 0; i < size * size; i++) {
+    heights[i] = aData[i * 4] / 40;
+  }
+
+  return {
+    map: finalizeTexture(albedoC, true, 1, 3, maxAniso),
+    normalMap: heightToNormalTexture(heights, size, 2.8, 1, 3, maxAniso),
+    roughnessMap: finalizeTexture(roughC, false, 1, 3, maxAniso),
+  };
+}
+
+/**
+ * Procedural woven Fabric / Denim PBR set (for character polo, jeans, sneakers!)
+ */
+export function createFabricPBR(baseHex = '#2563eb', weaveHex = '#1d4ed8', maxAniso = 4, size = 128, isDenim = false) {
+  const albedoC = createCanvas(size);
+  const roughC = createCanvas(size);
+  const actx = albedoC.getContext('2d');
+  const rctx = roughC.getContext('2d');
+  const heights = new Float32Array(size * size);
+
+  actx.fillStyle = baseHex;
+  actx.fillRect(0, 0, size, size);
+  rctx.fillStyle = isDenim ? '#e8e8e8' : '#d8d8d8';
+  rctx.fillRect(0, 0, size, size);
+
+  actx.strokeStyle = weaveHex;
+  actx.lineWidth = isDenim ? 1.5 : 1;
+  actx.globalAlpha = isDenim ? 0.36 : 0.24;
+
+  for (let i = -size; i < size * 2; i += isDenim ? 4 : 6) {
+    if (isDenim) {
+      actx.beginPath();
+      actx.moveTo(i, 0);
+      actx.lineTo(i + size, size);
+      actx.stroke();
+    } else {
+      actx.beginPath();
+      actx.moveTo(i, 0);
+      actx.lineTo(i, size);
+      actx.moveTo(0, i);
+      actx.lineTo(size, i);
+      actx.stroke();
+    }
+  }
+  actx.globalAlpha = 1;
+
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const n = hash2D(x, y);
+      const twill = isDenim ? Math.sin((x + y) * 1.4) * 0.15 : (Math.sin(x * 1.5) + Math.sin(y * 1.5)) * 0.08;
+      heights[y * size + x] = 0.5 + twill + n * 0.15;
+    }
+  }
+
+  return {
+    map: finalizeTexture(albedoC, true, 2, 2, maxAniso),
+    normalMap: heightToNormalTexture(heights, size, isDenim ? 1.4 : 0.85, 2, 2, maxAniso),
+    roughnessMap: finalizeTexture(roughC, false, 2, 2, maxAniso),
+  };
+}
+
+/**
+ * Procedural Devkali Mandir Courtyard Terracotta Paving Tile PBR set
+ */
+export function createDevkaliCourtyardPBR(maxAniso = 4, size = 256) {
+  const albedoC = createCanvas(size);
+  const roughC = createCanvas(size);
+  const actx = albedoC.getContext('2d');
+  const rctx = roughC.getContext('2d');
+  const heights = new Float32Array(size * size);
+
+  actx.fillStyle = '#9c7864';
+  actx.fillRect(0, 0, size, size);
+  rctx.fillStyle = '#d4d4d4';
+  rctx.fillRect(0, 0, size, size);
+
+  const tiles = 4;
+  const step = size / tiles;
+  for (let ty = 0; ty < tiles; ty++) {
+    for (let tx = 0; tx < tiles; tx++) {
+      const jitter = Math.round((hash2D(tx * 7, ty * 13) - 0.5) * 18);
+      const r = Math.min(255, Math.max(90, 178 + jitter));
+      const g = Math.min(255, Math.max(70, 134 + Math.round(jitter * 0.7)));
+      const b = Math.min(255, Math.max(55, 114 + Math.round(jitter * 0.6)));
+      actx.fillStyle = `rgb(${r},${g},${b})`;
+      actx.fillRect(tx * step + 3, ty * step + 3, step - 6, step - 6);
+      rctx.fillStyle = '#c8c8c8';
+      rctx.fillRect(tx * step + 3, ty * step + 3, step - 6, step - 6);
+    }
+  }
+
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const gx = x % step;
+      const gy = y % step;
+      const seam = gx < 3 || gy < 3 || gx > step - 3 || gy > step - 3;
+      heights[y * size + x] = seam ? 0.15 : 0.72 + hash2D(x, y) * 0.18;
+    }
+  }
+
+  return {
+    map: finalizeTexture(albedoC, true, 5, 5, maxAniso),
+    normalMap: heightToNormalTexture(heights, size, 1.9, 5, 5, maxAniso),
+    roughnessMap: finalizeTexture(roughC, false, 5, 5, maxAniso),
+  };
+}
+
+/**
+ * Procedural Brushed Alloy Metal PBR set (for rims, bumpers, temple bells)
+ */
+export function createBrushedMetalPBR(baseHex = '#cbd5e1', maxAniso = 4, size = 128) {
+  const albedoC = createCanvas(size);
+  const roughC = createCanvas(size);
+  const actx = albedoC.getContext('2d');
+  const rctx = roughC.getContext('2d');
+  const heights = new Float32Array(size * size);
+
+  actx.fillStyle = baseHex;
+  actx.fillRect(0, 0, size, size);
+  rctx.fillStyle = '#525252';
+  rctx.fillRect(0, 0, size, size);
+
+  for (let y = 0; y < size; y++) {
+    const line = (hash2D(0, y) - 0.5) * 0.12;
+    actx.fillStyle = line > 0 ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.07)';
+    actx.fillRect(0, y, size, 1);
+    for (let x = 0; x < size; x++) {
+      heights[y * size + x] = 0.5 + line;
+    }
+  }
+
+  return {
+    map: finalizeTexture(albedoC, true, 1, 1, maxAniso),
+    normalMap: heightToNormalTexture(heights, size, 0.9, 1, 1, maxAniso),
+    roughnessMap: finalizeTexture(roughC, false, 1, 1, maxAniso),
+  };
+}
