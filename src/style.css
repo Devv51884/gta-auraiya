@@ -149,35 +149,91 @@ body {
 }
 
 .hud-fps-pill {
-  padding: 3px 8px;
+  padding: 4px 8px;
   border-radius: 8px;
-  background: rgba(12, 16, 24, 0.56);
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(12, 16, 24, 0.68);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
   font-size: 11px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   color: #86efac;
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
+  max-width: min(460px, 60vw);
+  pointer-events: auto;
 }
 
 .hud-sound-btn {
   pointer-events: auto;
-  border: none;
+  border: 1px solid rgba(255, 255, 255, 0.12);
   background: rgba(255, 255, 255, 0.12);
   color: #f8fafc;
   padding: 2px 7px;
   border-radius: 5px;
   font-size: 10px;
-  font-weight: 700;
+  font-weight: 800;
   cursor: pointer;
   letter-spacing: 0.04em;
-  transition: background 0.15s ease;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+  touch-action: manipulation;
+  white-space: nowrap;
 }
 
 .hud-sound-btn:hover {
   background: rgba(255, 255, 255, 0.22);
+}
+
+.hud-time-btn {
+  background: rgba(251, 191, 36, 0.18);
+  border-color: rgba(251, 191, 36, 0.45);
+  color: #fef08a;
+}
+
+.hud-time-btn.night {
+  background: rgba(56, 189, 248, 0.18);
+  border-color: rgba(56, 189, 248, 0.5);
+  color: #bae6fd;
+}
+
+.hud-quality-group {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 6px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(0, 0, 0, 0.28);
+}
+
+.hud-q-btn {
+  pointer-events: auto;
+  border: none;
+  background: transparent;
+  color: #cbd5e1;
+  padding: 2px 6px;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+  touch-action: manipulation;
+}
+
+.hud-q-btn + .hud-q-btn {
+  border-left: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.hud-q-btn:hover {
+  background: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
+}
+
+.hud-q-btn.active {
+  background: linear-gradient(135deg, #22c55e, #10b981);
+  color: #052e16;
 }
 
 /* Top-Right GTA Stats */
@@ -1014,9 +1070,14 @@ body.touch-active .hud-cam-hint {
     width: 112px;
     height: 112px;
   }
+  .hud-fps-pill {
+    max-width: 58vw;
+    gap: 4px;
+    padding: 3px 6px;
+  }
   .hud-bottom-left,
   body.touch-active .hud-bottom-left {
-    top: 86px;
+    top: 108px;
     bottom: auto;
     left: max(10px, env(safe-area-inset-left));
   }

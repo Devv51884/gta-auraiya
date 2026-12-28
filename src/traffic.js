@@ -1,25 +1,30 @@
 import * as THREE from 'three';
+import { createVehicleClearcoatMaterial } from './graphics/materials.js';
 
 /**
  * Lightweight AI Traffic system for GTA Auraiya.
  * Autonomous low-poly UP Roadways buses, hatchbacks, sedans, and E-Rickshaws
  * cruising cleanly along NH-19, Subhash Chowk, Phaphund/Jalaun Rd, and outer loops.
  */
-export function createTrafficSystem(scene) {
+export function createTrafficSystem(scene, materialLib = null) {
   const vehicles = [];
 
-  // Shared materials (ultra-low draw calls!)
+  // Shared PBR materials (ultra-low draw calls!)
   const tireMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.92 });
-  const glassMat = new THREE.MeshStandardMaterial({ color: 0x112538, roughness: 0.2, metalness: 0.7 });
-  const headMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
-  const tailMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
+  const glassMat = new THREE.MeshPhysicalMaterial({ color: 0x112538, roughness: 0.1, metalness: 0.65, clearcoat: 1.0, envMapIntensity: 1.5 });
+  const headMat = new THREE.MeshStandardMaterial({ color: 0xfffbeb, emissive: 0xfef08a, emissiveIntensity: 0.65, roughness: 0.2 });
+  const tailMat = new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0xdc2626, emissiveIntensity: 0.55, roughness: 0.2 });
+  if (materialLib?.emissiveRegistry) {
+    materialLib.emissiveRegistry.headlights.push(headMat);
+    materialLib.emissiveRegistry.taillights.push(tailMat);
+  }
   const wheelGeo = new THREE.CylinderGeometry(0.32, 0.32, 0.22, 8);
   wheelGeo.rotateZ(Math.PI / 2);
 
   function buildTrafficMesh(kind, primaryColor, accentColor = 0xffffff) {
     const g = new THREE.Group();
-    const pMat = new THREE.MeshStandardMaterial({ color: primaryColor, roughness: 0.45, metalness: 0.15 });
-    const aMat = new THREE.MeshStandardMaterial({ color: accentColor, roughness: 0.55 });
+    const pMat = createVehicleClearcoatMaterial(primaryColor, { roughness: 0.26, metalness: 0.22, clearcoat: 0.95 });
+    const aMat = createVehicleClearcoatMaterial(accentColor, { roughness: 0.34, metalness: 0.15, clearcoat: 0.7 });
 
     let radius = 1.45;
     if (kind === 'bus') {

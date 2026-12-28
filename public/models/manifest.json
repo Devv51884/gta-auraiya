@@ -1,0 +1,5 @@
+{
+  "note": "Drop Draco-compressed GLB models here (player.glb, erickshaw.glb, suv.glb, mandir.glb) and list filenames in 'available' to automatically swap procedural meshes.",
+  "available": [],
+  "dracoDecoderPath": "https://www.gstatic.com/draco/versioned/decoders/1.5.7/"
+}

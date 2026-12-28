@@ -1,0 +1,5 @@
+{
+  "note": "Drop day.hdr and night.hdr here and set their filenames below to override the procedural PMREM sky environments.",
+  "day": null,
+  "night": null
+}

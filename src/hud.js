@@ -9,7 +9,11 @@
  */
 export function createHUD(rootEl, worldMinimapData, callbacks = {}) {
   const {
+    initialQuality = 'MED',
+    initialTimeMode = 'day',
     onToggleMute = () => false,
+    onToggleDayNight = () => 'day',
+    onChangeQuality = () => {},
     onEnterExit = () => {},
     onDarshan = () => {},
     onHornChange = () => {},
@@ -30,7 +34,7 @@ export function createHUD(rootEl, worldMinimapData, callbacks = {}) {
         <span class="hud-brand-badge">UP 79</span>
         <div>
           <div class="hud-brand-title">GTA Auraiya</div>
-          <div class="hud-brand-sub">Traffic • Mandirs • Mobile Ready</div>
+          <div class="hud-brand-sub">PBR Engine • Mandirs • Traffic</div>
         </div>
       </div>
 
@@ -41,11 +45,18 @@ export function createHUD(rootEl, worldMinimapData, callbacks = {}) {
         <span class="ctrl-item"><kbd>Space</kbd> Jump/Drift</span>
         <span class="ctrl-item"><kbd>H</kbd> Horn</span>
         <span class="ctrl-item"><kbd>E</kbd> Darshan</span>
+        <span class="ctrl-item"><kbd>T</kbd> Day/Night</span>
         <span class="ctrl-item"><kbd>M</kbd> Map</span>
       </div>
 
       <div class="hud-fps-pill">
         <span id="hud-fps">60 FPS</span>
+        <button type="button" class="hud-sound-btn hud-time-btn ${initialTimeMode === 'night' ? 'night' : ''}" id="hud-time-btn" title="Toggle Day / Night (T)">${initialTimeMode === 'night' ? '🌙 NIGHT' : '☀️ DAY'}</button>
+        <div class="hud-quality-group" id="hud-quality-group" role="group" aria-label="Graphics Quality">
+          <button type="button" class="hud-q-btn ${initialQuality === 'LOW' ? 'active' : ''}" data-q="LOW">LOW</button>
+          <button type="button" class="hud-q-btn ${initialQuality === 'MED' ? 'active' : ''}" data-q="MED">MED</button>
+          <button type="button" class="hud-q-btn ${initialQuality === 'HIGH' ? 'active' : ''}" data-q="HIGH">HIGH</button>
+        </div>
         <button type="button" class="hud-sound-btn" id="hud-sound-btn">SFX ON</button>
         <button type="button" class="hud-sound-btn" id="hud-touch-btn">${isTouchDevice ? 'TOUCH ON' : 'TOUCH'}</button>
       </div>
@@ -196,6 +207,8 @@ export function createHUD(rootEl, worldMinimapData, callbacks = {}) {
   const elGearVal = rootEl.querySelector('#hud-gear-val');
   const elDriftBadge = rootEl.querySelector('#hud-drift-badge');
   const elFps = rootEl.querySelector('#hud-fps');
+  const elTimeBtn = rootEl.querySelector('#hud-time-btn');
+  const elQualityBtns = Array.from(rootEl.querySelectorAll('.hud-q-btn'));
   const elSoundBtn = rootEl.querySelector('#hud-sound-btn');
   const elTouchBtn = rootEl.querySelector('#hud-touch-btn');
   const elToast = rootEl.querySelector('#hud-toast');
@@ -377,6 +390,33 @@ export function createHUD(rootEl, worldMinimapData, callbacks = {}) {
   elFullMapClose.addEventListener('click', (e) => { e.stopPropagation(); setFullMapOpen(false); });
   elFullMapClose.addEventListener('pointerup', (e) => { e.stopPropagation(); setFullMapOpen(false); });
   elFullMapOverlay.addEventListener('click', (e) => { if (e.target === elFullMapOverlay) setFullMapOpen(false); });
+
+  function setTimeModeUI(mode) {
+    const isNight = mode === 'night';
+    elTimeBtn.textContent = isNight ? '🌙 NIGHT' : '☀️ DAY';
+    elTimeBtn.classList.toggle('night', isNight);
+  }
+
+  function setQualityUI(q) {
+    elQualityBtns.forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.q === q);
+    });
+  }
+
+  elTimeBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const nextMode = onToggleDayNight();
+    setTimeModeUI(nextMode);
+  });
+
+  elQualityBtns.forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const q = btn.dataset.q;
+      setQualityUI(q);
+      onChangeQuality(q);
+    });
+  });
 
   elSoundBtn.addEventListener('click', (e) => {
     e.stopPropagation();
@@ -711,7 +751,12 @@ export function createHUD(rootEl, worldMinimapData, callbacks = {}) {
     fmctx.restore();
   }
 
-  function update({ now, player, activeVehicle, nearbyVehicle, nearbyMandir, vehicles, trafficDots, district }) {
+  let lastTimeMode = initialTimeMode;
+  function update({ now, player, activeVehicle, nearbyVehicle, nearbyMandir, vehicles, trafficDots, district, timeMode }) {
+    if (timeMode && timeMode !== lastTimeMode) {
+      lastTimeMode = timeMode;
+      setTimeModeUI(timeMode);
+    }
     frameCounter++;
     if (now - lastFpsUpdate > 500) {
       elFps.textContent = `${Math.round((frameCounter * 1000) / (now - lastFpsUpdate))} FPS`;

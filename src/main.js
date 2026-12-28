@@ -2,14 +2,23 @@ import './style.css';
 import * as THREE from 'three';
 import { buildWorld, resolveWorldCollisions } from './world.js';
 import { createPlayer } from './player.js';
-import { createVehicles, createVehicleAudio, createDriftSmokeSystem } from './vehicle.js';
+import { createVehicles, createVehicleAudio } from './vehicle.js';
 import { createTrafficSystem } from './traffic.js';
 import { createHUD } from './hud.js';
+import { createMaterialLibrary } from './graphics/materials.js';
+import { createEnvironmentSystem } from './graphics/environment.js';
+import { createPostProcessing } from './graphics/postprocessing.js';
+import { createVolumetricsSystem } from './graphics/volumetrics.js';
+import { createReflectionsSystem } from './graphics/reflections.js';
+import { createParticleSystem } from './graphics/particles.js';
+import { createAssetPipeline } from './graphics/assets.js';
 
 const isMobileLike =
   'ontouchstart' in window || navigator.maxTouchPoints > 0 || window.innerWidth <= 900;
+const defaultQuality = isMobileLike ? 'MED' : 'HIGH';
+let currentQuality = defaultQuality;
 
-// 1) Renderer setup (adaptive quality for smooth 60 FPS on both mobile & desktop!)
+// 1) WebGL2 Renderer with ACESFilmicToneMapping & physically correct lighting
 const container = document.getElementById('game-container');
 const hudRoot = document.getElementById('hud-root');
 
@@ -17,80 +26,19 @@ const renderer = new THREE.WebGLRenderer({
   antialias: !isMobileLike,
   powerPreference: 'high-performance',
 });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isMobileLike ? 1.5 : 2));
+renderer.setPixelRatio(
+  Math.min(window.devicePixelRatio || 1, currentQuality === 'HIGH' ? 1.5 : currentQuality === 'MED' ? 1.25 : 1)
+);
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.12;
-renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = isMobileLike ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
+renderer.toneMappingExposure = 1.08;
+renderer.shadowMap.enabled = currentQuality !== 'LOW';
+renderer.shadowMap.type = currentQuality === 'HIGH' ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
 container.appendChild(renderer.domElement);
 
-// 2) Scene, sky dome & warm Indian daytime atmospheric haze
+// 2) Scene & Camera setup
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x90caf2);
-scene.fog = new THREE.FogExp2(0xdfeadf, 0.003);
-
-const skyGeo = new THREE.SphereGeometry(320, 18, 12);
-const skyCanvas = document.createElement('canvas');
-skyCanvas.width = 64;
-skyCanvas.height = 256;
-const sctx = skyCanvas.getContext('2d');
-const skyGrad = sctx.createLinearGradient(0, 0, 0, 256);
-skyGrad.addColorStop(0.0, '#1e78c8');
-skyGrad.addColorStop(0.42, '#69b8eb');
-skyGrad.addColorStop(0.68, '#d4eefb');
-skyGrad.addColorStop(0.84, '#fff2d6');
-skyGrad.addColorStop(1.0, '#d9d2b8');
-sctx.fillStyle = skyGrad;
-sctx.fillRect(0, 0, 64, 256);
-const skyTex = new THREE.CanvasTexture(skyCanvas);
-skyTex.colorSpace = THREE.SRGBColorSpace;
-scene.add(new THREE.Mesh(skyGeo, new THREE.MeshBasicMaterial({ map: skyTex, side: THREE.BackSide, fog: false })));
-
-// Low-poly daytime clouds (single instanced mesh)
-const cloudInst = new THREE.InstancedMesh(
-  new THREE.DodecahedronGeometry(1, 0),
-  new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.86, fog: false }),
-  28
-);
-const cdummy = new THREE.Object3D();
-for (let i = 0; i < 28; i++) {
-  const ang = (i / 28) * Math.PI * 2;
-  const dist = 135 + ((i * 37) % 95);
-  cdummy.position.set(Math.cos(ang) * dist, 62 + ((i * 13) % 24), Math.sin(ang) * dist);
-  cdummy.scale.set(14 + (i % 5) * 3, 4.5 + (i % 3) * 1.4, 9 + (i % 4) * 2.5);
-  cdummy.rotation.set(0, ang, 0);
-  cdummy.updateMatrix();
-  cloudInst.setMatrixAt(i, cdummy.matrix);
-}
-scene.add(cloudInst);
-
-// 3) Realistic Warm North Indian Daytime Lighting
-scene.add(new THREE.HemisphereLight(0xd9f0ff, 0xa8926a, 1.02));
-
-const sunLight = new THREE.DirectionalLight(0xfff0cc, 2.25);
-sunLight.position.set(68, 92, 54);
-sunLight.castShadow = true;
-const shadowRes = isMobileLike ? 1024 : 2048;
-sunLight.shadow.mapSize.width = shadowRes;
-sunLight.shadow.mapSize.height = shadowRes;
-sunLight.shadow.camera.near = 10;
-sunLight.shadow.camera.far = 260;
-const shadowBound = 105;
-sunLight.shadow.camera.left = -shadowBound;
-sunLight.shadow.camera.right = shadowBound;
-sunLight.shadow.camera.top = shadowBound;
-sunLight.shadow.camera.bottom = -shadowBound;
-sunLight.shadow.bias = -0.0005;
-scene.add(sunLight);
-scene.add(sunLight.target);
-
-const fillLight = new THREE.DirectionalLight(0xa5cdfa, 0.5);
-fillLight.position.set(-55, 36, -60);
-scene.add(fillLight);
-
-// 4) Camera setup
 const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.25, 480);
 let camYaw = 0;
 let camPitch = 0.24;
@@ -99,13 +47,47 @@ const camLookAtPos = new THREE.Vector3(0, 2.0, 20);
 const currentCamPos = new THREE.Vector3(0, 4.6, 39.8);
 let userOrbitCooldown = 0;
 
-// 5) Build modular world, player, starter vehicles, AI traffic, audio, drift smoke, and HUD
-const world = buildWorld(scene, renderer);
+// 3) Next-Gen PBR Graphics Engine subsystems
+const materialLib = createMaterialLibrary(renderer);
+const env = createEnvironmentSystem(scene, renderer, isMobileLike);
+const world = buildWorld(scene, renderer, materialLib);
 const player = createPlayer(scene, 0, 32.8);
-const vehicles = createVehicles(scene);
-const traffic = createTrafficSystem(scene);
+const vehicles = createVehicles(scene, materialLib);
+const traffic = createTrafficSystem(scene, materialLib);
 const audio = createVehicleAudio();
-const smokeSystem = createDriftSmokeSystem(scene, isMobileLike ? 40 : 64);
+
+const volumetrics = createVolumetricsSystem(scene);
+volumetrics.addStreetLampCones(world.lampPositions);
+volumetrics.addLandmarkSpotlights(world.spotlightSpecs);
+for (const v of vehicles) {
+  volumetrics.attachVehicleHeadlights(v.group, v.id);
+}
+
+const reflections = createReflectionsSystem(scene, currentQuality);
+const particles = createParticleSystem(scene, world.lampPositions, isMobileLike ? 72 : 120);
+const postfx = createPostProcessing(renderer, scene, camera, currentQuality);
+const assets = createAssetPipeline(scene);
+
+// Non-blocking manifest-gated external asset hydration (zero 404 console errors)
+materialLib.loadExternalOverrides();
+env.loadExternalHDRIs();
+assets.hydrateOptionalModels({ player, vehicles, envMap: env.getActiveEnvMap() });
+
+// Apply initial quality across every subsystem
+function applyQuality(q) {
+  currentQuality = q;
+  renderer.setPixelRatio(
+    Math.min(window.devicePixelRatio || 1, q === 'HIGH' ? 1.5 : q === 'MED' ? 1.25 : 1)
+  );
+  renderer.shadowMap.enabled = q !== 'LOW';
+  renderer.shadowMap.type = q === 'HIGH' ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
+  env.applyQuality(q);
+  postfx.setQuality(q);
+  volumetrics.setQuality(q);
+  reflections.setQuality(q);
+  particles.setQuality(q);
+}
+applyQuality(currentQuality);
 
 let activeVehicle = null;
 let nearbyVehicle = null;
@@ -128,8 +110,28 @@ function syncMergedInput() {
   input.handbrake = keyInput.handbrake || touchInput.handbrake;
 }
 
+function toggleDayNight() {
+  const next = env.getMode() === 'day' ? 'night' : 'day';
+  env.setMode(next);
+  hud.setTimeMode(next);
+  hud.showToast(
+    next === 'night'
+      ? '🌙 Night Mode • Bloom, Volumetrics & Headlights ON'
+      : '☀️ Day Mode • Warm Auraiya Sunlight',
+    2200
+  );
+  return next;
+}
+
 const hud = createHUD(hudRoot, world.getMinimapData(), {
+  initialQuality: currentQuality,
+  initialTimeMode: env.getMode(),
   onToggleMute: () => audio.toggleMute(),
+  onToggleDayNight: () => toggleDayNight(),
+  onChangeQuality: (q) => {
+    applyQuality(q);
+    hud.showToast(`Graphics Quality: ${q}`, 1500);
+  },
   onEnterExit: () => {
     audio.unlock();
     handleEnterExitVehicle();
@@ -228,6 +230,10 @@ window.addEventListener('keydown', (e) => {
     handleMandirDarshan();
     return;
   }
+  if (e.code === 'KeyT') {
+    toggleDayNight();
+    return;
+  }
   if (e.code === 'KeyN') {
     const btn = document.getElementById('hud-sound-btn');
     if (btn) btn.textContent = audio.toggleMute() ? 'SFX OFF' : 'SFX ON';
@@ -244,7 +250,7 @@ window.addEventListener('blur', () => {
   audio.stopHorn();
 });
 
-// Unified Mouse + Touch Camera Orbit (supports Pointer Lock on desktop + direct touch drag on mobile!)
+// Unified Mouse + Touch Camera Orbit
 const canvasEl = renderer.domElement;
 let dragPointerId = null;
 let lastPtrX = 0;
@@ -308,7 +314,7 @@ canvasEl.addEventListener('wheel', (e) => {
   extraZoom = Math.max(-2.0, Math.min(6.0, extraZoom + e.deltaY * 0.004));
 }, { passive: true });
 
-// 6) Enter / Exit Vehicle & Interactive Mandir Darshan
+// 4) Enter / Exit Vehicle & Interactive Mandir Darshan
 function handleEnterExitVehicle() {
   if (activeVehicle) {
     audio.stopHorn();
@@ -373,7 +379,7 @@ function handleVehicleImpact(impactSpeed) {
   }
 }
 
-// 7) Third-person Camera Update
+// 5) Third-person Camera Update
 function updateCamera(dt) {
   userOrbitCooldown = Math.max(0, userOrbitCooldown - dt);
 
@@ -418,18 +424,16 @@ function updateCamera(dt) {
   currentCamPos.y = Math.max(0.85, currentCamPos.y);
   camera.position.copy(currentCamPos);
   camera.lookAt(camLookAtPos);
-
-  const focusX = activeVehicle ? activeVehicle.state.x : player.state.x;
-  const focusZ = activeVehicle ? activeVehicle.state.z : player.state.z;
-  sunLight.position.set(focusX + 62, 88, focusZ + 50);
-  sunLight.target.position.set(focusX, 0, focusZ);
-  sunLight.target.updateMatrixWorld();
 }
 
 window.addEventListener('resize', () => {
-  camera.aspect = window.innerWidth / window.innerHeight;
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  camera.aspect = w / h;
   camera.updateProjectionMatrix();
-  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.setSize(w, h);
+  postfx.resize(w, h);
+  reflections.resize();
 });
 
 window.__GTA_AURAIYA__ = {
@@ -439,6 +443,9 @@ window.__GTA_AURAIYA__ = {
     playerPos: { x: +player.state.x.toFixed(2), z: +player.state.z.toFixed(2) },
     trafficCount: traffic.vehicles.length,
     drawCalls: renderer.info.render.calls,
+    quality: currentQuality,
+    timeOfDay: env.getMode(),
+    nightFactor: +env.getNightFactor().toFixed(2),
     district: world.getDistrict(
       activeVehicle ? activeVehicle.state.x : player.state.x,
       activeVehicle ? activeVehicle.state.z : player.state.z
@@ -446,18 +453,17 @@ window.__GTA_AURAIYA__ = {
   }),
 };
 
-// 8) Main Loop
+// 6) Main Loop
 let lastTime = performance.now();
 function animate(now) {
   requestAnimationFrame(animate);
   const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
   lastTime = now;
 
-  cloudInst.rotation.y += dt * 0.004;
   world.update(dt);
 
   if (activeVehicle) {
-    activeVehicle.update(dt, input, true, world, vehicles, smokeSystem, handleVehicleImpact);
+    activeVehicle.update(dt, input, true, world, vehicles, particles, handleVehicleImpact);
     player.state.x = activeVehicle.state.x;
     player.state.z = activeVehicle.state.z;
     player.state.yaw = activeVehicle.state.yaw;
@@ -468,18 +474,24 @@ function animate(now) {
   }
 
   for (const v of vehicles) {
-    if (v !== activeVehicle) v.update(dt, null, false, world, vehicles, smokeSystem, null);
+    if (v !== activeVehicle) v.update(dt, null, false, world, vehicles, particles, null);
   }
 
-  // Update live AI Auraiya traffic!
   traffic.update(dt, player, activeVehicle, vehicles, handleVehicleImpact);
 
-  // Check Mandir Darshan proximity
   const fx = activeVehicle ? activeVehicle.state.x : player.state.x;
   const fz = activeVehicle ? activeVehicle.state.z : player.state.z;
   nearbyMandir = findNearestMandir(fx, fz);
 
-  smokeSystem.update(dt);
+  const nightFactor = env.update(dt, fx, fz);
+  materialLib.setNightFactor(nightFactor);
+  postfx.setNightFactor(nightFactor);
+  volumetrics.setNightFactor(nightFactor);
+  reflections.setNightFactor(nightFactor);
+  particles.setNightFactor(nightFactor);
+
+  particles.update(dt);
+  assets.update(dt);
   audio.updateDrivingAudio(activeVehicle);
 
   if (wantedDecayTimer > 0) {
@@ -488,7 +500,7 @@ function animate(now) {
   }
 
   updateCamera(dt);
-  renderer.render(scene, camera);
+  postfx.render();
 
   hud.update({
     now,
@@ -499,8 +511,9 @@ function animate(now) {
     vehicles,
     trafficDots: traffic.getMinimapDots(),
     district: world.getDistrict(fx, fz),
+    timeMode: env.getMode(),
   });
 }
 
-hud.showToast('Welcome to Auraiya (UP 79) — Live Traffic & Mandirs Ready!', 3200);
+hud.showToast('Welcome to Auraiya (UP 79) — PBR Engine Ready! Press T for Night', 3400);
 requestAnimationFrame(animate);

@@ -1,0 +1,4 @@
+{
+  "note": "Drop PBR maps here (e.g. brick_albedo.jpg, brick_normal.jpg, brick_roughness.jpg, brick_emissive.jpg) and list the set names in 'available' to override procedural Canvas PBR maps.",
+  "available": []
+}

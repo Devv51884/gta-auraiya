@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { resolveWorldCollisions } from './world.js';
+import { createVehicleClearcoatMaterial } from './graphics/materials.js';
 
 /**
  * Generate crisp HTML5 Canvas "UP 79" Indian license plate texture
@@ -577,27 +578,33 @@ function createVehiclePhysics(config) {
 /**
  * Build drivable White SUV (classic North Indian Scorpio/Fortuner vibes)
  */
-function buildWhiteSUV(scene, startX, startZ, startYaw) {
+function buildWhiteSUV(scene, startX, startZ, startYaw, materialLib = null) {
   const group = new THREE.Group();
   const bodyGroup = new THREE.Group();
   group.add(bodyGroup);
 
-  const whiteMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.28, metalness: 0.22 });
-  const trimMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.7, metalness: 0.2 });
-  const chromeMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.2, metalness: 0.85 });
-  const glassMat = new THREE.MeshStandardMaterial({ color: 0x0f2537, roughness: 0.12, metalness: 0.78 });
+  const whiteMat = createVehicleClearcoatMaterial(0xf8fafc, { roughness: 0.22, metalness: 0.18, clearcoat: 1.0, clearcoatRoughness: 0.1 });
+  const trimMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.72, metalness: 0.22 });
+  const chromeMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.16, metalness: 0.92, envMapIntensity: 1.5 });
+  const glassMat = new THREE.MeshPhysicalMaterial({ color: 0x0f2537, roughness: 0.08, metalness: 0.6, clearcoat: 1.0, clearcoatRoughness: 0.05, envMapIntensity: 1.6 });
   const tireMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.92 });
-  const rimMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.25, metalness: 0.8 });
+  const rimMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.2, metalness: 0.88, envMapIntensity: 1.4 });
   const headLightMat = new THREE.MeshStandardMaterial({
     color: 0xfffbeb,
     emissive: 0xfef08a,
     emissiveIntensity: 0.7,
+    roughness: 0.15,
   });
   const brakeLightMat = new THREE.MeshStandardMaterial({
     color: 0xef4444,
     emissive: 0xdc2626,
     emissiveIntensity: 0.35,
+    roughness: 0.2,
   });
+  if (materialLib?.emissiveRegistry) {
+    materialLib.emissiveRegistry.headlights.push(headLightMat);
+    materialLib.emissiveRegistry.taillights.push(brakeLightMat);
+  }
 
   // Lower chassis & body (local front = -Z)
   const lowerBody = new THREE.Mesh(new THREE.BoxGeometry(2.08, 0.88, 4.48), whiteMat);
@@ -740,32 +747,40 @@ function buildWhiteSUV(scene, startX, startZ, startYaw) {
 /**
  * Build drivable Yellow-Green E-Rickshaw (iconic UP "Toto"!)
  */
-function buildERickshaw(scene, startX, startZ, startYaw) {
+function buildERickshaw(scene, startX, startZ, startYaw, materialLib = null) {
   const group = new THREE.Group();
   const bodyGroup = new THREE.Group();
   group.add(bodyGroup);
 
-  const greenMat = new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.38, metalness: 0.15 });
-  const yellowMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.4, metalness: 0.08 });
+  const greenMat = createVehicleClearcoatMaterial(0x16a34a, { roughness: 0.28, metalness: 0.2, clearcoat: 0.95, clearcoatRoughness: 0.14 });
+  const yellowMat = createVehicleClearcoatMaterial(0xfacc15, { roughness: 0.32, metalness: 0.12, clearcoat: 0.85, clearcoatRoughness: 0.16 });
   const blackMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.65, metalness: 0.4 });
   const seatMat = new THREE.MeshStandardMaterial({ color: 0x7c2d12, roughness: 0.85 });
-  const glassMat = new THREE.MeshStandardMaterial({
+  const glassMat = new THREE.MeshPhysicalMaterial({
     color: 0xdbeafe,
     transparent: true,
     opacity: 0.42,
-    roughness: 0.1,
+    roughness: 0.08,
+    clearcoat: 1.0,
+    envMapIntensity: 1.5,
   });
   const tireMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.92 });
   const headLightMat = new THREE.MeshStandardMaterial({
     color: 0xfffbeb,
     emissive: 0xfde047,
     emissiveIntensity: 0.9,
+    roughness: 0.15,
   });
   const brakeLightMat = new THREE.MeshStandardMaterial({
     color: 0xef4444,
     emissive: 0xdc2626,
     emissiveIntensity: 0.35,
+    roughness: 0.2,
   });
+  if (materialLib?.emissiveRegistry) {
+    materialLib.emissiveRegistry.headlights.push(headLightMat);
+    materialLib.emissiveRegistry.taillights.push(brakeLightMat);
+  }
 
   // Lower flat deck
   const deck = new THREE.Mesh(new THREE.BoxGeometry(1.36, 0.22, 2.38), greenMat);
@@ -920,10 +935,10 @@ function buildERickshaw(scene, startX, startZ, startYaw) {
 /**
  * Create both starter vehicles parked right near Subhash Chowk
  */
-export function createVehicles(scene) {
+export function createVehicles(scene, materialLib = null) {
   // White SUV parked in right bay on South Bazaar apron facing North toward Chowk
-  const suv = buildWhiteSUV(scene, 4.4, 26.6, 0.08);
+  const suv = buildWhiteSUV(scene, 4.4, 26.6, 0.08, materialLib);
   // Yellow-Green E-Rickshaw parked in left bay facing North toward Chowk
-  const rickshaw = buildERickshaw(scene, -4.5, 26.0, -0.14);
+  const rickshaw = buildERickshaw(scene, -4.5, 26.0, -0.14, materialLib);
   return [suv, rickshaw];
 }

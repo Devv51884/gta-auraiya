@@ -606,7 +606,7 @@ function createGroundMapTexture(maxAnisotropy) {
  * Curved extruded Indian archway, carved pillar ribs, decorative cornices, warm spotlights,
  * and bold bilingual "संजय गेट • SANJAY GATE" signboard on BOTH sides!
  */
-function buildSanjayGate(x, z, sandstoneTex) {
+function buildSanjayGate(x, z, sandstoneTex, materialLib = null) {
   const g = new THREE.Group();
   g.position.set(x, 0, z);
 
@@ -696,10 +696,12 @@ function buildSanjayGate(x, z, sandstoneTex) {
   );
   const signMat = new THREE.MeshStandardMaterial({
     map: signTex,
-    emissive: 0x3b1d06,
-    emissiveIntensity: 0.45,
+    emissive: 0xffffff,
+    emissiveMap: signTex,
+    emissiveIntensity: 0.14,
     roughness: 0.35,
   });
+  materialLib?.emissiveRegistry?.signboards?.push(signMat);
   const signF = new THREE.Mesh(new THREE.PlaneGeometry(11.6, 2.55), signMat);
   signF.position.set(0, 9.05, 1.56);
   const signB = new THREE.Mesh(new THREE.PlaneGeometry(11.6, 2.55), signMat);
@@ -936,6 +938,7 @@ function buildMandir({
   hasPointLight = false,
   stoneTex,
   scale = 1,
+  materialLib = null,
 }) {
   const g = new THREE.Group();
   g.position.set(x, 0, z);
@@ -1070,17 +1073,24 @@ function buildMandir({
     g.add(pLight);
   }
 
-  const sign = new THREE.Mesh(
-    new THREE.PlaneGeometry(7.6, 2.15),
-    new THREE.MeshBasicMaterial({ map: createBannerSignTexture(nameHi, nameEn, '#7c2d12', '#fde047', sub) })
-  );
+  const signTex = createBannerSignTexture(nameHi, nameEn, '#7c2d12', '#fde047', sub);
+  const signMat = new THREE.MeshStandardMaterial({
+    map: signTex,
+    emissive: 0xffffff,
+    emissiveMap: signTex,
+    emissiveIntensity: 0.14,
+    roughness: 0.42,
+    metalness: 0.08,
+  });
+  materialLib?.emissiveRegistry?.signboards?.push(signMat);
+  const sign = new THREE.Mesh(new THREE.PlaneGeometry(7.6, 2.15), signMat);
   sign.position.set(0, 6.45, 5.45);
   g.add(sign);
 
   return { group: g, halfW: 7.4 * scale, halfD: 7.0 * scale };
 }
 
-function buildArchGate(x, z, rotY, width, hi, en, sub, color = 0x14532d) {
+function buildArchGate(x, z, rotY, width, hi, en, sub, color = 0x14532d, materialLib = null) {
   const g = new THREE.Group();
   g.position.set(x, 0, z);
   g.rotation.y = rotY;
@@ -1090,7 +1100,16 @@ function buildArchGate(x, z, rotY, width, hi, en, sub, color = 0x14532d) {
   const pR = new THREE.Mesh(new THREE.BoxGeometry(1.6, 8.2, 1.6), mat); pR.position.set(width / 2, 4.1, 0); pR.castShadow = true;
   const lintel = new THREE.Mesh(new THREE.BoxGeometry(width + 2.4, 2.5, 1.8), mat); lintel.position.set(0, 8.3, 0); lintel.castShadow = true;
   const cap = new THREE.Mesh(new THREE.BoxGeometry(width + 3.0, 0.35, 2.2), trimMat); cap.position.set(0, 9.7, 0);
-  const bMat = new THREE.MeshBasicMaterial({ map: createBannerSignTexture(hi, en, '#14532d', '#fde047', sub) });
+  const bTex = createBannerSignTexture(hi, en, '#14532d', '#fde047', sub);
+  const bMat = new THREE.MeshStandardMaterial({
+    map: bTex,
+    emissive: 0xffffff,
+    emissiveMap: bTex,
+    emissiveIntensity: 0.14,
+    roughness: 0.42,
+    metalness: 0.08,
+  });
+  materialLib?.emissiveRegistry?.signboards?.push(bMat);
   const bF = new THREE.Mesh(new THREE.PlaneGeometry(Math.min(width - 0.6, 9.4), 2.1), bMat); bF.position.set(0, 8.3, 0.94);
   const bB = new THREE.Mesh(new THREE.PlaneGeometry(Math.min(width - 0.6, 9.4), 2.1), bMat); bB.position.set(0, 8.3, -0.94); bB.rotation.y = Math.PI;
   g.add(pL, pR, lintel, cap, bF, bB);
@@ -1115,7 +1134,7 @@ function buildHighwayGantry(x, z, rotY, width, leftHi, leftEn, rightHi, rightEn,
 /**
  * Build upgraded, richly detailed Auraiya UP 79 town!
  */
-export function buildWorld(scene, renderer) {
+export function buildWorld(scene, renderer, materialLib = null) {
   const rng = createRng(206122);
   const worldGroup = new THREE.Group();
   scene.add(worldGroup);
@@ -1126,32 +1145,37 @@ export function buildWorld(scene, renderer) {
   const minimapLandmarks = [];
   const dummy = new THREE.Object3D();
 
-  // Shared procedural Canvas textures & materials (fast mobile 60 FPS!)
-  const sandstoneTex = createStoneTexture('#dfd0b6', '#b8a280');
-  const wallMats = FACADE_PALETTES.map(
-    (p) => new THREE.MeshStandardMaterial({ map: createWallTexture(p), roughness: 0.88, metalness: 0.02 })
-  );
+  // Shared next-gen PBR textures & materials from src/graphics/materials.js!
+  const sandstoneTex = materialLib ? materialLib.templeStoneTex : createStoneTexture('#dfd0b6', '#b8a280');
+  const wallMats = materialLib
+    ? materialLib.facadeMaterials
+    : FACADE_PALETTES.map((p) => new THREE.MeshStandardMaterial({ map: createWallTexture(p), roughness: 0.88, metalness: 0.02 }));
   const signboardTextures = SHOP_PRESETS.map((p) => createSignboardTexture(p));
   const awningMaterials = SHOP_PRESETS.map(
     (p) => new THREE.MeshStandardMaterial({ map: createAwningTexture(p.awning[0], p.awning[1]), roughness: 0.78, side: THREE.DoubleSide })
   );
-  const shutterMat = new THREE.MeshStandardMaterial({ map: createShutterTexture(), roughness: 0.65, metalness: 0.45 });
+  const shutterMat = materialLib ? materialLib.shutterMat : new THREE.MeshStandardMaterial({ map: createShutterTexture(), roughness: 0.65, metalness: 0.45 });
+  const sweetTex = createOpenShopInteriorTexture(true);
+  const genTex = createOpenShopInteriorTexture(false);
   const openSweetMat = new THREE.MeshStandardMaterial({
-    map: createOpenShopInteriorTexture(true),
+    map: sweetTex,
     emissive: 0xffe4a1,
-    emissiveMap: createOpenShopInteriorTexture(true),
-    emissiveIntensity: 0.68,
-    roughness: 0.5,
+    emissiveMap: sweetTex,
+    emissiveIntensity: 0.62,
+    roughness: 0.42,
   });
   const openGenMat = new THREE.MeshStandardMaterial({
-    map: createOpenShopInteriorTexture(false),
+    map: genTex,
     emissive: 0xfff3c4,
-    emissiveMap: createOpenShopInteriorTexture(false),
-    emissiveIntensity: 0.55,
-    roughness: 0.55,
+    emissiveMap: genTex,
+    emissiveIntensity: 0.52,
+    roughness: 0.48,
   });
+  if (materialLib?.emissiveRegistry) {
+    materialLib.emissiveRegistry.shops.push(openSweetMat, openGenMat);
+  }
 
-  // 1) Outer ground & weathered 2048x2048 Auraiya road map
+  // 1) Outer ground & weathered 2048x2048 Auraiya road map with paired PBR normal/roughness micro-detail!
   const outerGround = new THREE.Mesh(
     new THREE.PlaneGeometry(580, 580),
     new THREE.MeshStandardMaterial({ color: 0x6f984b, roughness: 0.96 })
@@ -1162,23 +1186,42 @@ export function buildWorld(scene, renderer) {
   worldGroup.add(outerGround);
 
   const maxAniso = renderer ? renderer.capabilities.getMaxAnisotropy() : 4;
+  const roadMatOpts = { map: createGroundMapTexture(maxAniso), roughness: 0.88, metalness: 0.08 };
+  if (materialLib?.asphaltPBR) {
+    const norm = materialLib.asphaltPBR.normalMap.clone();
+    norm.repeat.set(14, 14);
+    norm.needsUpdate = true;
+    const rough = materialLib.asphaltPBR.roughnessMap.clone();
+    rough.repeat.set(14, 14);
+    rough.needsUpdate = true;
+    roadMatOpts.normalMap = norm;
+    roadMatOpts.normalScale = new THREE.Vector2(0.28, 0.28);
+    roadMatOpts.roughnessMap = rough;
+    roadMatOpts.roughness = 1.0;
+  }
   const roadPlane = new THREE.Mesh(
     new THREE.PlaneGeometry(GROUND_SIZE, GROUND_SIZE),
-    new THREE.MeshStandardMaterial({ map: createGroundMapTexture(maxAniso), roughness: 0.9 })
+    new THREE.MeshStandardMaterial(roadMatOpts)
   );
   roadPlane.rotation.x = -Math.PI / 2;
   roadPlane.receiveShadow = true;
   worldGroup.add(roadPlane);
 
-  // 2) NH-19 Concrete Median Dividers
+  // 2) NH-19 Concrete Median Dividers (GPU InstancedMesh => 1 draw call!)
   const dividerMat = new THREE.MeshStandardMaterial({ map: createStripeTexture('#eab308', '#334155', 6), roughness: 0.85 });
-  for (const seg of [{ x1: -140, x2: -86 }, { x1: -66, x2: -24.5 }, { x1: 24.5, x2: 64 }, { x1: 84, x2: 140 }]) {
-    const m = new THREE.Mesh(new THREE.BoxGeometry(seg.x2 - seg.x1, 0.62, 1.1), dividerMat);
-    m.position.set((seg.x1 + seg.x2) / 2, 0.31, 0);
-    m.castShadow = true; m.receiveShadow = true;
-    worldGroup.add(m);
+  const dividerSegs = [{ x1: -140, x2: -86 }, { x1: -66, x2: -24.5 }, { x1: 24.5, x2: 64 }, { x1: 84, x2: 140 }];
+  const divInst = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 0.62, 1.1), dividerMat, dividerSegs.length);
+  dividerSegs.forEach((seg, i) => {
+    dummy.position.set((seg.x1 + seg.x2) / 2, 0.31, 0);
+    dummy.rotation.set(0, 0, 0);
+    dummy.scale.set(seg.x2 - seg.x1, 1, 1);
+    dummy.updateMatrix();
+    divInst.setMatrixAt(i, dummy.matrix);
     aabbColliders.push({ minX: seg.x1, maxX: seg.x2, minZ: -0.55, maxZ: 0.55, height: 0.62, label: 'NH-19 Divider' });
-  }
+  });
+  divInst.castShadow = true;
+  divInst.receiveShadow = true;
+  worldGroup.add(divInst);
 
   // 3) Upgraded Subhash Chowk monument
   const chowk = buildSubhashChowkLandmark(sandstoneTex);
@@ -1198,7 +1241,7 @@ export function buildWorld(scene, renderer) {
   minimapLandmarks.push({ x: 0, z: 62, type: 'chowk', label: 'Jalaun Chauraha' });
 
   // 4) ICONIC "SANJAY GATE" spanning Main Market Road (prominently visible right behind Subhash Chowk!)
-  const sanjayGate = buildSanjayGate(0, -34, sandstoneTex);
+  const sanjayGate = buildSanjayGate(0, -34, sandstoneTex, materialLib);
   worldGroup.add(sanjayGate);
   minimapLandmarks.push({ x: 0, z: -34, type: 'gate', label: 'Sanjay Gate' });
   minimapLandmarks.push({ x: -18, z: 32, type: 'market', label: 'Main Market' });
@@ -1252,6 +1295,19 @@ export function buildWorld(scene, renderer) {
   minimapLandmarks.push({ x: 48, z: -32, type: 'mandir', label: 'Sai Mandir' });
 
   // 6) Satti Talab, Shergarh Ghat, Tilak Stadium, Bus Stand, Police Chowki
+  const makeLandmarkSignMat = (hi, en, bg, fg, sub) => {
+    const tex = createBannerSignTexture(hi, en, bg, fg, sub);
+    const mat = new THREE.MeshStandardMaterial({
+      map: tex,
+      emissive: 0xffffff,
+      emissiveMap: tex,
+      emissiveIntensity: 0.14,
+      roughness: 0.42,
+      metalness: 0.08,
+    });
+    materialLib?.emissiveRegistry?.signboards?.push(mat);
+    return mat;
+  };
   const talabGroup = new THREE.Group();
   talabGroup.position.set(-106, 0, -28);
   const talabWall = new THREE.Mesh(new THREE.BoxGeometry(26, 0.45, 22), new THREE.MeshStandardMaterial({ map: sandstoneTex }));
@@ -1259,7 +1315,7 @@ export function buildWorld(scene, renderer) {
   talabGroup.add(talabWall);
   const talabWater = new THREE.Mesh(new THREE.PlaneGeometry(22.5, 18.5), new THREE.MeshStandardMaterial({ color: 0x0e7490, roughness: 0.14, metalness: 0.5 }));
   talabWater.rotation.x = -Math.PI / 2; talabWater.position.y = 0.48;
-  const talabSign = new THREE.Mesh(new THREE.PlaneGeometry(7.2, 2.0), new THREE.MeshBasicMaterial({ map: createBannerSignTexture('सत्ती तालाब • तकिया चौराहा', 'Satti Talab', '#0c4a6e', '#7dd3fc', 'हसमत नगर • औरैया') }));
+  const talabSign = new THREE.Mesh(new THREE.PlaneGeometry(7.2, 2.0), makeLandmarkSignMat('सत्ती तालाब • तकिया चौराहा', 'Satti Talab', '#0c4a6e', '#7dd3fc', 'हसमत नगर • औरैया'));
   talabSign.position.set(13.2, 2.4, 0); talabSign.rotation.y = Math.PI / 2;
   talabGroup.add(talabWater, talabSign);
   worldGroup.add(talabGroup);
@@ -1288,7 +1344,7 @@ export function buildWorld(scene, renderer) {
   }
   const boat = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.65, 6.2), new THREE.MeshStandardMaterial({ color: 0x78350f }));
   boat.position.set(6, 0.25, 11.5); boat.rotation.y = 0.45;
-  const sgSign = new THREE.Mesh(new THREE.PlaneGeometry(7.2, 2.0), new THREE.MeshBasicMaterial({ map: createBannerSignTexture('शेरगढ़ घाट • यमुना तट', 'Shergarh Ghat', '#0c4a6e', '#fde047', 'औरैया • नौका विहार') }));
+  const sgSign = new THREE.Mesh(new THREE.PlaneGeometry(7.2, 2.0), makeLandmarkSignMat('शेरगढ़ घाट • यमुना तट', 'Shergarh Ghat', '#0c4a6e', '#fde047', 'औरैया • नौका विहार'));
   sgSign.position.set(0, 5.2, -0.5); sgSign.rotation.y = Math.PI;
   sgGroup.add(chhatriBase, chhatriDome, boat, sgSign);
   worldGroup.add(sgGroup);
@@ -1307,7 +1363,7 @@ export function buildWorld(scene, renderer) {
   stand.position.set(0, 2.1, -18.5);
   const standRoof = new THREE.Mesh(new THREE.BoxGeometry(17, 0.4, 6.4), new THREE.MeshStandardMaterial({ color: 0x0284c7 }));
   standRoof.position.set(0, 4.4, -18.2);
-  const tsSign = new THREE.Mesh(new THREE.PlaneGeometry(7.2, 2.0), new THREE.MeshBasicMaterial({ map: createBannerSignTexture('तिलक स्टेडियम • औरैया', 'Tilak Stadium', '#1e3a8a', '#38bdf8', 'जिला खेल मैदान') }));
+  const tsSign = new THREE.Mesh(new THREE.PlaneGeometry(7.2, 2.0), makeLandmarkSignMat('तिलक स्टेडियम • औरैया', 'Tilak Stadium', '#1e3a8a', '#38bdf8', 'जिला खेल मैदान'));
   tsSign.position.set(0, 5.7, -15.6);
   stGroup.add(turf, pitch, bRing, stand, standRoof, tsSign);
   worldGroup.add(stGroup);
@@ -1329,7 +1385,7 @@ export function buildWorld(scene, renderer) {
   bBody.position.set(1.5, 1.8, -1.5); bBody.castShadow = true;
   const bStripe = new THREE.Mesh(new THREE.BoxGeometry(2.68, 0.75, 9.26), new THREE.MeshStandardMaterial({ color: 0x1e3a8a }));
   bStripe.position.set(1.5, 1.35, -1.5);
-  const bsSign = new THREE.Mesh(new THREE.PlaneGeometry(8.5, 2.2), new THREE.MeshBasicMaterial({ map: createBannerSignTexture('औरैया रोडवेज बस अड्डा', 'Auraiya Bus Stand', '#1e3a8a', '#facc15', 'कानपुर • इटावा • दिल्ली') }));
+  const bsSign = new THREE.Mesh(new THREE.PlaneGeometry(8.5, 2.2), makeLandmarkSignMat('औरैया रोडवेज बस अड्डा', 'Auraiya Bus Stand', '#1e3a8a', '#facc15', 'कानपुर • इटावा • दिल्ली'));
   bsSign.position.set(8.1, 6.2, 0); bsSign.rotation.y = Math.PI / 2;
   busStandGroup.add(bBody, bStripe, bsSign);
   worldGroup.add(busStandGroup);
@@ -1345,7 +1401,7 @@ export function buildWorld(scene, renderer) {
   cBandRed.position.y = 2.55;
   const cBandBlue = new THREE.Mesh(new THREE.BoxGeometry(5.7, 0.55, 4.5), new THREE.MeshStandardMaterial({ color: 0x1e3a8a }));
   cBandBlue.position.y = 2.0;
-  const cSign = new THREE.Mesh(new THREE.PlaneGeometry(4.8, 1.35), new THREE.MeshBasicMaterial({ map: createBannerSignTexture('पुलिस चौकी • सुभाष चौक', 'UP Police Chowki', '#1e3a8a', '#ef4444', 'DIAL 112 • ककोर मुख्यालय') }));
+  const cSign = new THREE.Mesh(new THREE.PlaneGeometry(4.8, 1.35), makeLandmarkSignMat('पुलिस चौकी • सुभाष चौक', 'UP Police Chowki', '#1e3a8a', '#ef4444', 'DIAL 112 • ककोर मुख्यालय'));
   cSign.position.set(0, 3.7, 2.25);
   chowki.add(cBody, cBandRed, cBandBlue, cSign);
   worldGroup.add(chowki);
@@ -1569,7 +1625,16 @@ export function buildWorld(scene, renderer) {
   addInst(plane1, openGenMat, openGenMats);
   SHOP_PRESETS.forEach((_, sIdx) => {
     addInst(plane1, awningMaterials[sIdx], awningMats[sIdx], true, false);
-    addInst(plane1, new THREE.MeshStandardMaterial({ map: signboardTextures[sIdx], roughness: 0.42 }), signMats[sIdx]);
+    const sMat = new THREE.MeshStandardMaterial({
+      map: signboardTextures[sIdx],
+      emissive: 0xffffff,
+      emissiveMap: signboardTextures[sIdx],
+      emissiveIntensity: 0.14,
+      roughness: 0.42,
+      metalness: 0.08,
+    });
+    materialLib?.emissiveRegistry?.signboards?.push(sMat);
+    addInst(plane1, sMat, signMats[sIdx]);
   });
 
   addInst(box1, new THREE.MeshStandardMaterial({ map: sandstoneTex, color: 0xd5cbb8, roughness: 0.9 }), parapetMats, true);
@@ -1580,7 +1645,8 @@ export function buildWorld(scene, renderer) {
   addInst(box1, new THREE.MeshStandardMaterial({ color: 0xd3c8b2, roughness: 0.85 }), chhajjaMats, true);
   addInst(box1, new THREE.MeshStandardMaterial({ color: 0x1f2937, roughness: 0.45, metalness: 0.72, transparent: true, opacity: 0.78 }), balconyRailMats);
   addInst(box1, new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.55 }), winFrameMats);
-  addInst(box1, new THREE.MeshStandardMaterial({ color: 0x264866, emissive: 0xffe4a1, emissiveIntensity: 0.25, roughness: 0.14, metalness: 0.78 }), winGlassMats);
+  const winGlassMat = materialLib?.windowGlassMat || new THREE.MeshStandardMaterial({ color: 0x264866, emissive: 0xffe4a1, emissiveIntensity: 0.25, roughness: 0.14, metalness: 0.78 });
+  addInst(box1, winGlassMat, winGlassMats);
   addInst(box1, new THREE.MeshStandardMaterial({ color: 0xe5e7eb, roughness: 0.65 }), acUnitMats);
 
   // Simple stylized Indian bicycle silhouette (2 wheels + frame bar merged via Group? Use sleek compact instanced bar+wheel!)
@@ -1656,7 +1722,9 @@ export function buildWorld(scene, renderer) {
   const allPoles = poleRows.flat();
   const poleInst = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.08, 0.12, 6.8, 6), new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.65 }), allPoles.length);
   const armInst = new THREE.InstancedMesh(new THREE.BoxGeometry(1.1, 0.1, 0.1), new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.7 }), allPoles.length);
-  const lampInst = new THREE.InstancedMesh(new THREE.BoxGeometry(0.65, 0.14, 0.28), new THREE.MeshStandardMaterial({ color: 0xfff8dc, emissive: 0xfde68a, emissiveIntensity: 0.85 }), allPoles.length);
+  const lampBulbMat = new THREE.MeshStandardMaterial({ color: 0xfff8dc, emissive: 0xfde68a, emissiveIntensity: 0.45 });
+  materialLib?.emissiveRegistry?.lamps?.push(lampBulbMat);
+  const lampInst = new THREE.InstancedMesh(new THREE.BoxGeometry(0.65, 0.14, 0.28), lampBulbMat, allPoles.length);
   allPoles.forEach(([px, pz], i) => {
     dummy.position.set(px, 3.4, pz); dummy.rotation.set(0, 0, 0); dummy.scale.set(1, 1, 1); dummy.updateMatrix(); poleInst.setMatrixAt(i, dummy.matrix);
     dummy.position.set(px, 6.6, pz); dummy.updateMatrix(); armInst.setMatrixAt(i, dummy.matrix);
@@ -1740,11 +1808,22 @@ export function buildWorld(scene, renderer) {
     return 'Auraiya • UP 79';
   }
 
+  const spotlightSpecs = [
+    { x: -4.2, y: 10.2, z: -32.2, scale: 1.0 },
+    { x: 0.0, y: 10.2, z: -32.2, scale: 1.15 },
+    { x: 4.2, y: 10.2, z: -32.2, scale: 1.0 },
+    { x: 34, y: 8.5, z: -80.5, scale: 1.1 }, // Badi Devi Mandir
+    { x: 42, y: 8.5, z: 88, scale: 1.2 }, // Devkali Mandir
+    { x: 48, y: 7.5, z: -32, scale: 0.95 }, // Sai Mandir
+  ];
+
   return {
     group: worldGroup,
     aabbColliders,
     circleColliders,
     mandirs,
+    lampPositions: allPoles,
+    spotlightSpecs,
     worldHalf: WORLD_HALF,
     getDistrict,
     getMinimapData: () => minimapData,
