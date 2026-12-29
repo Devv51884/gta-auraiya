@@ -1,20 +1,21 @@
 import * as THREE from 'three';
+import { GAMEPLAY_MARKERS } from '../data/auraiyaLocations.js';
 
 /**
- * Lightweight GPU THREE.Points Particle Manager (only 3 draw calls total!):
+ * Lightweight GPU THREE.Points Particle Manager (4 draw calls total):
  * 1) Tire dust & drift smoke behind driving vehicles
- * 2) Rising steam at "Auraiya Chai & Samosa" stall
- * 3) Subtle floating dust / glowing firefly motes inside street light cones at night
+ * 2) Rising steam at "Auraiya Chai & Samosa" stall (synced to GAMEPLAY_MARKERS.chaiStall)
+ * 3) Floating dust / glowing firefly motes inside street light cones at night
+ * 4) Fire & smoke explosion bursts for IndianOil Petrol Pump dispenser crashes!
  */
 export function createParticleSystem(scene, lightPositions = [], maxSmoke = 120) {
-  // Procedural soft radial alpha sprite texture (zero external URLs)
   const sc = document.createElement('canvas');
   sc.width = 64;
   sc.height = 64;
   const sctx = sc.getContext('2d');
   const sg = sctx.createRadialGradient(32, 32, 2, 32, 32, 30);
   sg.addColorStop(0.0, 'rgba(255,255,255,1.0)');
-  sg.addColorStop(0.4, 'rgba(255,255,255,0.65)');
+  sg.addColorStop(0.42, 'rgba(255,255,255,0.68)');
   sg.addColorStop(1.0, 'rgba(255,255,255,0.0)');
   sctx.fillStyle = sg;
   sctx.fillRect(0, 0, 64, 64);
@@ -52,13 +53,14 @@ export function createParticleSystem(scene, lightPositions = [], maxSmoke = 120)
     p.life = 0.55 + Math.random() * 0.4;
   }
 
-  // 2) Rising Steam at "Auraiya Chai & Samosa" stall (x = -12.0, z = 44.5)
+  // 2) Rising Steam at "Auraiya Chai & Samosa" stall
+  const cs = GAMEPLAY_MARKERS.chaiStall;
   const steamCount = 28;
   const steamPos = new Float32Array(steamCount * 3);
   const steamData = Array.from({ length: steamCount }, (_, i) => ({
-    x: -11.8 + (Math.random() - 0.5) * 1.6,
+    x: cs.x + (Math.random() - 0.5) * 1.6,
     y: 1.4 + Math.random() * 3.8,
-    z: 44.5 + (Math.random() - 0.5) * 2.2,
+    z: cs.z + (Math.random() - 0.5) * 2.2,
     speed: 0.9 + Math.random() * 0.7,
     phase: i * 0.7,
   }));
@@ -78,8 +80,8 @@ export function createParticleSystem(scene, lightPositions = [], maxSmoke = 120)
   scene.add(steamPoints);
 
   // 3) Floating Dust / Firefly Motes inside street light cones at night
-  const moteAnchors = lightPositions.length ? lightPositions : [[0, 0], [-8.2, 28], [8.2, 28]];
-  const moteCount = Math.min(96, moteAnchors.length * 4);
+  const moteAnchors = lightPositions.length ? lightPositions : [[0, 0], [32, 8], [-32, 8]];
+  const moteCount = Math.min(120, moteAnchors.length * 2);
   const motePos = new Float32Array(moteCount * 3);
   const moteData = Array.from({ length: moteCount }, (_, i) => {
     const [ax, az] = moteAnchors[i % moteAnchors.length];
@@ -96,7 +98,7 @@ export function createParticleSystem(scene, lightPositions = [], maxSmoke = 120)
   const moteMat = new THREE.PointsMaterial({
     map: spriteTex,
     color: 0xffe484,
-    size: 0.34,
+    size: 0.38,
     transparent: true,
     opacity: 0.14,
     blending: THREE.AdditiveBlending,
@@ -106,6 +108,49 @@ export function createParticleSystem(scene, lightPositions = [], maxSmoke = 120)
   const motePoints = new THREE.Points(moteGeo, moteMat);
   motePoints.frustumCulled = false;
   scene.add(motePoints);
+
+  // 4) Fire & Smoke Explosion Burst pool (IndianOil Petrol Pump dispenser crash!)
+  const maxFire = 80;
+  const firePos = new Float32Array(maxFire * 3);
+  const fireData = Array.from({ length: maxFire }, () => ({ active: false, x: 0, y: -50, z: 0, vx: 0, vy: 0, vz: 0, age: 0, life: 1.2 }));
+  for (let i = 0; i < maxFire; i++) firePos[i * 3 + 1] = -50;
+  const fireGeo = new THREE.BufferGeometry();
+  fireGeo.setAttribute('position', new THREE.BufferAttribute(firePos, 3));
+  const fireMat = new THREE.PointsMaterial({
+    map: spriteTex,
+    color: 0xff6b1a,
+    size: 3.4,
+    transparent: true,
+    opacity: 0.9,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    sizeAttenuation: true,
+  });
+  const firePoints = new THREE.Points(fireGeo, fireMat);
+  firePoints.frustumCulled = false;
+  scene.add(firePoints);
+
+  let fireCursor = 0;
+  function spawnExplosion(x, y, z) {
+    for (let i = 0; i < 42; i++) {
+      const p = fireData[fireCursor];
+      fireCursor = (fireCursor + 1) % maxFire;
+      const ang = Math.random() * Math.PI * 2;
+      const spd = 2.5 + Math.random() * 9.5;
+      p.active = true;
+      p.x = x + (Math.random() - 0.5) * 1.4;
+      p.y = y + Math.random() * 1.2;
+      p.z = z + (Math.random() - 0.5) * 1.4;
+      p.vx = Math.cos(ang) * spd;
+      p.vy = 4.5 + Math.random() * 9.0;
+      p.vz = Math.sin(ang) * spd;
+      p.age = 0;
+      p.life = 0.7 + Math.random() * 0.9;
+    }
+    for (let i = 0; i < 24; i++) {
+      spawnSmoke(x + (Math.random() - 0.5) * 3, y + 1.5, z + (Math.random() - 0.5) * 3, (Math.random() - 0.5) * 6, (Math.random() - 0.5) * 6);
+    }
+  }
 
   let elapsed = 0;
 
@@ -119,13 +164,12 @@ export function createParticleSystem(scene, lightPositions = [], maxSmoke = 120)
     smokeMat.color.setHex(n > 0.5 ? 0x6b7688 : 0xd8dce2);
     steamMat.opacity = THREE.MathUtils.lerp(0.34, 0.52, n);
     moteMat.opacity = THREE.MathUtils.lerp(0.08, 0.85, n);
-    moteMat.size = THREE.MathUtils.lerp(0.24, 0.46, n);
+    moteMat.size = THREE.MathUtils.lerp(0.24, 0.48, n);
   }
 
   function update(dt) {
     elapsed += dt;
 
-    // Update smoke pool
     let sDirty = false;
     for (let i = 0; i < maxSmoke; i++) {
       const p = smokeData[i];
@@ -136,24 +180,36 @@ export function createParticleSystem(scene, lightPositions = [], maxSmoke = 120)
         p.active = false;
         smokePos[i * 3 + 1] = -50;
       } else {
-        p.x += p.vx * dt;
-        p.y += p.vy * dt;
-        p.z += p.vz * dt;
-        smokePos[i * 3] = p.x;
-        smokePos[i * 3 + 1] = p.y;
-        smokePos[i * 3 + 2] = p.z;
+        p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
+        smokePos[i * 3] = p.x; smokePos[i * 3 + 1] = p.y; smokePos[i * 3 + 2] = p.z;
       }
     }
     if (sDirty) smokeGeo.attributes.position.needsUpdate = true;
 
-    // Update chai stall steam
+    let fDirty = false;
+    for (let i = 0; i < maxFire; i++) {
+      const p = fireData[i];
+      if (!p.active) continue;
+      fDirty = true;
+      p.age += dt;
+      if (p.age >= p.life) {
+        p.active = false;
+        firePos[i * 3 + 1] = -50;
+      } else {
+        p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
+        p.vy -= 8.5 * dt;
+        firePos[i * 3] = p.x; firePos[i * 3 + 1] = Math.max(0.2, p.y); firePos[i * 3 + 2] = p.z;
+      }
+    }
+    if (fDirty) fireGeo.attributes.position.needsUpdate = true;
+
     if (steamPoints.visible) {
       for (let i = 0; i < steamCount; i++) {
         const p = steamData[i];
         p.y += p.speed * dt;
         if (p.y > 5.4) {
           p.y = 1.4;
-          p.x = -11.8 + (Math.random() - 0.5) * 1.6;
+          p.x = cs.x + (Math.random() - 0.5) * 1.6;
         }
         steamPos[i * 3] = p.x + Math.sin(elapsed * 2 + p.phase) * 0.25;
         steamPos[i * 3 + 1] = p.y;
@@ -162,7 +218,6 @@ export function createParticleSystem(scene, lightPositions = [], maxSmoke = 120)
       steamGeo.attributes.position.needsUpdate = true;
     }
 
-    // Update dust/firefly motes
     if (motePoints.visible) {
       for (let i = 0; i < moteCount; i++) {
         const m = moteData[i];
@@ -176,8 +231,9 @@ export function createParticleSystem(scene, lightPositions = [], maxSmoke = 120)
   }
 
   return {
-    spawn: spawnSmoke, // compatible with vehicle.js smokeSystem.spawn(x, y, z, vx, vz)
+    spawn: spawnSmoke,
     spawnSmoke,
+    spawnExplosion,
     setQuality,
     setNightFactor,
     update,

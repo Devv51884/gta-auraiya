@@ -109,7 +109,7 @@ export function createEnvironmentSystem(scene, renderer, isMobileLike = false) {
       }
     `,
   });
-  const skyDome = new THREE.Mesh(new THREE.SphereGeometry(320, 24, 16), skyMat);
+  const skyDome = new THREE.Mesh(new THREE.SphereGeometry(820, 24, 16), skyMat);
   scene.add(skyDome);
 
   // Soft low-poly daytime clouds (tint softly blue-gray at night)
@@ -123,13 +123,13 @@ export function createEnvironmentSystem(scene, renderer, isMobileLike = false) {
     opacity: 0.86,
     fog: false,
   });
-  const cloudInst = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(1, 0), cloudMat, 24);
+  const cloudInst = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(1, 0), cloudMat, 28);
   const cdummy = new THREE.Object3D();
-  for (let i = 0; i < 24; i++) {
-    const ang = (i / 24) * Math.PI * 2;
-    const dist = 138 + ((i * 37) % 92);
-    cdummy.position.set(Math.cos(ang) * dist, 64 + ((i * 13) % 24), Math.sin(ang) * dist);
-    cdummy.scale.set(14 + (i % 5) * 3, 4.4 + (i % 3) * 1.4, 9 + (i % 4) * 2.5);
+  for (let i = 0; i < 28; i++) {
+    const ang = (i / 28) * Math.PI * 2;
+    const dist = 340 + ((i * 53) % 210);
+    cdummy.position.set(Math.cos(ang) * dist, 118 + ((i * 19) % 44), Math.sin(ang) * dist);
+    cdummy.scale.set(28 + (i % 5) * 6, 8 + (i % 3) * 2.5, 16 + (i % 4) * 4);
     cdummy.rotation.set(0, ang, 0);
     cdummy.updateMatrix();
     cloudInst.setMatrixAt(i, cdummy.matrix);
@@ -246,7 +246,7 @@ export function createEnvironmentSystem(scene, renderer, isMobileLike = false) {
     skyMat.uniforms.uNightFactor.value = nightFactor;
     scene.background.lerpColors(dayBg, nightBg, nightFactor);
     scene.fog.color.lerpColors(dayFog, nightFog, nightFactor);
-    scene.fog.density = THREE.MathUtils.lerp(0.0029, 0.0044, nightFactor);
+    scene.fog.density = THREE.MathUtils.lerp(0.00145, 0.00235, nightFactor);
 
     sunLight.color.lerpColors(daySunCol, moonCol, nightFactor);
     sunLight.intensity = THREE.MathUtils.lerp(2.35, 0.96, nightFactor);

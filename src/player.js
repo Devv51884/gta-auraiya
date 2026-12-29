@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { resolveWorldCollisions } from './world.js';
 import { buildHighPolyCharacter } from './graphics/procedural.js';
 import { createFabricPBR } from './graphics/materials.js';
 
@@ -106,7 +105,7 @@ export function createPlayer(scene, startX = 0, startZ = 32.5) {
     return diff;
   }
 
-  function update(dt, input, cameraYaw, world, vehicles = []) {
+  function update(dt, input, cameraYaw, collision, vehicles = []) {
     if (!state.visible) return;
 
     // Input vector in camera-relative XZ plane
@@ -145,42 +144,34 @@ export function createPlayer(scene, startX = 0, startZ = 32.5) {
       state.z += -Math.cos(state.yaw) * state.speed * dt;
     }
 
-    // Jump & Gravity
+    // Jump & Gravity (supports Nehar Pul bridge & Numaish Maidan stunt ramps!)
+    const groundY = collision.getGroundHeight(state.x, state.z);
     if (input.jump && state.grounded) {
       state.vy = JUMP_VEL;
       state.grounded = false;
     }
     state.vy -= GRAVITY * dt;
     state.y += state.vy * dt;
-    if (state.y <= 0) {
-      state.y = 0;
+    if (state.y <= groundY) {
+      state.y = groundY;
       state.vy = 0;
       state.grounded = true;
     }
 
-    // World AABB + roundabout collision
-    const res = resolveWorldCollisions(state.x, state.z, state.radius, world);
+    // Solid Box3 MTV push-out vs world buildings, walls, bridge railings & vehicles
+    const res = collision.resolveCircleMTV(state.x, state.z, state.radius, state.y);
     state.x = res.x;
     state.z = res.z;
 
-    // Soft push-out against parked vehicles so player doesn't clip through them
-    for (const v of vehicles) {
-      const dx = state.x - v.state.x;
-      const dz = state.z - v.state.z;
-      const minDist = state.radius + v.colliderRadius * 0.92;
-      const dSq = dx * dx + dz * dz;
-      if (dSq < minDist * minDist) {
-        const d = Math.sqrt(dSq) || 0.001;
-        state.x = v.state.x + (dx / d) * minDist;
-        state.z = v.state.z + (dz / d) * minDist;
-      }
-    }
+    const vRes = collision.resolveAgainstVehicles(state.x, state.z, state.radius, vehicles);
+    state.x = vRes.x;
+    state.z = vRes.z;
 
     // Sync mesh transform
     group.position.set(state.x, state.y, state.z);
     group.rotation.y = state.yaw;
-    shadowDisc.position.y = 0.03 - state.y;
-    const shadowScale = Math.max(0.55, 1 - state.y * 0.16);
+    shadowDisc.position.y = groundY + 0.03 - state.y;
+    const shadowScale = Math.max(0.55, 1 - (state.y - groundY) * 0.16);
     shadowDisc.scale.set(shadowScale, shadowScale, 1);
 
     // Procedural walk / sprint / idle animation

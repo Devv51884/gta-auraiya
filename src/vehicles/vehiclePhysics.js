@@ -1,0 +1,193 @@
+import * as THREE from 'three';
+
+/**
+ * Vehicle Physics Controller with:
+ * - Solid Box3 MTV push-out vs world buildings/props/railings & Vehicle-vs-Vehicle separation
+ * - Bridge elevation (Nehar Pul) & stunt ramp launch gravity (Numaish Maidan!)
+ * - IndianOil dispenser high-speed crash explosion callback
+ * - Heavier mass, slower accel & wider turning radius for full-size Buses
+ * - Explicit door-based entry/exit coordinate projection (2.8m from front door!)
+ */
+export function createDrivableVehicle(scene, config) {
+  const {
+    id, name, plate, isBus = false, isPolice = false, isCommercial = false,
+    model, maxSpeed, reverseSpeed, accel, brakeDecel, steerRate,
+    startX, startZ, startYaw = 0, minimapColor = '#ffffff',
+  } = config;
+
+  const { group, bodyGroup, wheels, frontWheelPivots, sirenLights, halfWidth, halfLength, doors } = model;
+  group.position.set(startX, 0, startZ);
+  group.rotation.y = startYaw;
+  scene.add(group);
+
+  const state = {
+    x: startX, y: 0, z: startZ, vy: 0,
+    yaw: startYaw,
+    speed: 0,
+    steer: 0,
+    occupied: false,
+    drifting: false,
+    health: 100,
+    grounded: true,
+  };
+
+  function getDoorWorldPositions() {
+    const cos = Math.cos(state.yaw);
+    const sin = Math.sin(state.yaw);
+    return doors.map((d) => ({
+      x: state.x + d.lx * cos + d.lz * sin,
+      z: state.z - d.lx * sin + d.lz * cos,
+    }));
+  }
+
+  /**
+   * Door-based entry detection (never measures distance from distant bus center!)
+   */
+  function getDistanceToNearestDoor(px, pz) {
+    let best = Infinity;
+    for (const dp of getDoorWorldPositions()) {
+      const d = Math.hypot(px - dp.x, pz - dp.z);
+      if (d < best) best = d;
+    }
+    return best;
+  }
+
+  function getExitPosition(collision) {
+    const candidates = getDoorWorldPositions();
+    for (const dp of candidates) {
+      const res = collision.resolveCircleMTV(dp.x, dp.z, 0.55, state.y);
+      if (Math.hypot(res.x - dp.x, res.z - dp.z) < 0.8) {
+        return { x: res.x, z: res.z, yaw: state.yaw };
+      }
+    }
+    const fallback = candidates[0];
+    return { x: fallback.x, z: fallback.z, yaw: state.yaw };
+  }
+
+  function update(dt, input, isPlayerDriving, collision, allVehicles, particles, callbacks = {}) {
+    // Flashing UP-112 police lightbar strobes!
+    if (sirenLights) {
+      const flash = Math.floor(performance.now() * 0.008) % 2 === 0;
+      sirenLights.redMat.emissiveIntensity = flash ? 2.8 : 0.2;
+      sirenLights.blueMat.emissiveIntensity = flash ? 0.2 : 2.8;
+    }
+
+    let throttle = 0, steerIn = 0, handbrake = false;
+    if (isPlayerDriving && input) {
+      if (input.forward) throttle += 1;
+      if (input.backward) throttle -= 1;
+      if (input.left) steerIn += 1;
+      if (input.right) steerIn -= 1;
+      handbrake = !!input.handbrake;
+    }
+
+    // Acceleration / braking / rolling drag
+    if (throttle > 0) {
+      state.speed += accel * throttle * dt;
+    } else if (throttle < 0) {
+      if (state.speed > 0.5) state.speed -= brakeDecel * dt;
+      else state.speed += accel * 0.55 * throttle * dt;
+    } else {
+      const drag = isBus ? 5.2 : 4.2;
+      if (Math.abs(state.speed) <= drag * dt) state.speed = 0;
+      else state.speed -= Math.sign(state.speed) * drag * dt;
+    }
+
+    if (handbrake) {
+      state.speed *= Math.max(0, 1 - (isBus ? 2.8 : 2.2) * dt);
+      state.drifting = Math.abs(state.speed) > 4.5 && Math.abs(steerIn) > 0.05;
+    } else {
+      state.drifting = false;
+    }
+
+    state.speed = Math.max(-reverseSpeed, Math.min(maxSpeed, state.speed));
+    state.steer += (steerIn - state.steer) * Math.min(1, 9 * dt);
+
+    const speedFactor = Math.min(1, Math.abs(state.speed) / (isBus ? 6.5 : 4.0));
+    const dirSign = state.speed >= -0.05 ? 1 : -1;
+    const effectiveSteerRate = state.drifting ? steerRate * 1.38 : steerRate;
+    state.yaw += state.steer * effectiveSteerRate * speedFactor * dirSign * dt;
+
+    // Integrate XZ movement
+    const vx = -Math.sin(state.yaw) * state.speed;
+    const vz = -Math.cos(state.yaw) * state.speed;
+    state.x += vx * dt;
+    state.z += vz * dt;
+
+    // Bridge elevation & stunt ramp launch gravity!
+    const groundY = collision.getGroundHeight(state.x, state.z);
+    if (state.y <= groundY + 0.08 && state.vy <= 0.1) {
+      const prevGround = collision.getGroundHeight(state.x - vx * dt, state.z - vz * dt);
+      const slope = (groundY - prevGround) / Math.max(0.001, dt);
+      state.y = groundY;
+      state.vy = slope > 2.2 && state.speed > 10 ? Math.min(12.5, slope * 0.92) : 0;
+      state.grounded = true;
+    } else {
+      state.vy -= 22 * dt;
+      state.y += state.vy * dt;
+      if (state.y < groundY) {
+        state.y = groundY;
+        state.vy = 0;
+        state.grounded = true;
+      } else {
+        state.grounded = false;
+      }
+    }
+
+    // Solid Box3 MTV push-out vs world buildings/railings/dispensers
+    const radius = Math.min(halfWidth, halfLength) * 0.96;
+    const res = collision.resolveCircleMTV(state.x, state.z, radius, state.y, {
+      onHit: (entry) => {
+        if (entry.kind === 'dispenser' && Math.abs(state.speed) > 9 && callbacks.onDispenserCrash) {
+          callbacks.onDispenserCrash(entry.meta);
+        }
+      },
+    });
+    if (res.hit) {
+      const impact = Math.abs(state.speed);
+      state.x = res.x;
+      state.z = res.z;
+      state.speed *= -0.22; // solid stop + slight bounce!
+      if (impact > 9 && isPlayerDriving && callbacks.onImpact) callbacks.onImpact(impact);
+    }
+
+    // Solid Vehicle-vs-Vehicle MTV separation
+    const vRes = collision.resolveAgainstVehicles(state.x, state.z, radius * 0.92, allVehicles, api);
+    if (vRes.hit) {
+      state.x = vRes.x;
+      state.z = vRes.z;
+      state.speed *= 0.35;
+    }
+
+    // Drift smoke & tire dust behind rear axle
+    if (particles && state.grounded && (state.drifting || (Math.abs(state.speed) > 12 && Math.abs(state.steer) > 0.3))) {
+      if (Math.random() < 0.65) {
+        const rearZ = halfLength * 0.68;
+        const sx = state.x + Math.sin(state.yaw) * rearZ + (Math.random() - 0.5) * halfWidth;
+        const sz = state.z + Math.cos(state.yaw) * rearZ + (Math.random() - 0.5) * halfWidth;
+        particles.spawn(sx, state.y + 0.15, sz, vx, vz);
+      }
+    }
+
+    // Sync transform + body pitch/roll + wheel spin/steering
+    group.position.set(state.x, state.y, state.z);
+    group.rotation.y = state.yaw;
+    bodyGroup.rotation.z = THREE.MathUtils.lerp(bodyGroup.rotation.z, -state.steer * Math.min(0.08, Math.abs(state.speed) * 0.004), Math.min(1, 8 * dt));
+    bodyGroup.rotation.x = THREE.MathUtils.lerp(bodyGroup.rotation.x, throttle * -0.025, Math.min(1, 8 * dt));
+
+    for (const w of wheels) w.rotation.x -= (state.speed * dt) / 0.38;
+    for (const fp of frontWheelPivots) fp.rotation.y = state.steer * 0.42;
+  }
+
+  const api = {
+    id, name, plate, isBus, isPolice, isCommercial, minimapColor,
+    group, state, halfWidth, halfLength,
+    colliderRadius: Math.max(halfWidth, halfLength) * 0.85,
+    maxSpeed,
+    getDoorWorldPositions,
+    getDistanceToNearestDoor,
+    getExitPosition,
+    update,
+  };
+  return api;
+}

@@ -1,18 +1,21 @@
 import * as THREE from 'three';
 import { Reflector } from 'three/examples/jsm/objects/Reflector.js';
+import { WATER_BODIES, GAMEPLAY_MARKERS } from '../data/auraiyaLocations.js';
 
 /**
- * Optimized Planar Reflections Manager:
- * - Uses Three.js Reflector at 0.35x (MED) or 0.5x (HIGH) resolution for:
- *   1) Yamuna River water near Devkali Mandir (mirrors spire, trees, sky, moon)
- *   2) Wet road puddles near Subhash Chowk (mirrors neon boards, Sanjay Gate & headlights!)
- * - Gracefully degrades to sleek low-roughness glossy PBR surfaces on LOW quality.
+ * Optimized Planar Reflections Manager (1000m x 1000m Auraiya):
+ * - Half-resolution Three.js Reflector (0.28x–0.45x capped <=512px) on:
+ *   1) Yamuna River near Devkali Mandir & Yamuna Ghat
+ *   2) Nehar Canal under Phaphund Road Nehar Pul
+ *   3) Wet road puddles near Subhash Chowk & Sanjay Gate
+ * - Nested reflection pass guard + clean LOW quality fallback.
  */
 export function createReflectionsSystem(scene, initialQuality = 'MED') {
   const group = new THREE.Group();
   scene.add(group);
 
   const reflectors = [];
+  const glazes = [];
   const puddleOverlays = [];
   let quality = initialQuality;
 
@@ -27,34 +30,38 @@ export function createReflectionsSystem(scene, initialQuality = 'MED') {
 
   const { w, h } = computeTexSize(initialQuality);
 
-  // 1) Yamuna River planar reflection (near Devkali Mandir & Shergarh Ghat)
-  const riverGeo = new THREE.PlaneGeometry(180, 42);
-  const riverReflector = new Reflector(riverGeo, {
-    clipBias: 0.004,
-    textureWidth: w,
-    textureHeight: h,
-    color: 0x3b6e85,
-  });
-  riverReflector.rotation.x = -Math.PI / 2;
-  riverReflector.position.set(16, 0.06, 137);
-  group.add(riverReflector);
-  reflectors.push(riverReflector);
-
-  // Subtle tinted translucent water glaze over river reflector for rich teal depth
-  const riverGlazeMat = new THREE.MeshStandardMaterial({
+  const glazeMat = new THREE.MeshStandardMaterial({
     color: 0x0f5f87,
     roughness: 0.14,
-    metalness: 0.38,
+    metalness: 0.42,
     transparent: true,
-    opacity: 0.48,
+    opacity: 0.45,
     depthWrite: false,
   });
-  const riverGlaze = new THREE.Mesh(riverGeo, riverGlazeMat);
-  riverGlaze.rotation.x = -Math.PI / 2;
-  riverGlaze.position.set(16, 0.09, 137);
-  group.add(riverGlaze);
 
-  // 2) Wet Road Puddle near Sanjay Gate (mirrors glowing arch & headlights!)
+  // 1) Yamuna River & 2) Nehar Canal planar reflectors synced to WATER_BODIES
+  for (const wt of WATER_BODIES) {
+    if (wt.type !== 'river' && wt.type !== 'canal') continue;
+    const geo = new THREE.PlaneGeometry(wt.w, wt.h);
+    const ref = new Reflector(geo, {
+      clipBias: 0.004,
+      textureWidth: w,
+      textureHeight: h,
+      color: wt.type === 'river' ? 0x3b6e85 : 0x337694,
+    });
+    ref.rotation.x = -Math.PI / 2;
+    ref.position.set(wt.x + wt.w * 0.5, wt.y, wt.z + wt.h * 0.5);
+    group.add(ref);
+    reflectors.push(ref);
+
+    const glz = new THREE.Mesh(geo, glazeMat);
+    glz.rotation.x = -Math.PI / 2;
+    glz.position.set(wt.x + wt.w * 0.5, wt.y + 0.03, wt.z + wt.h * 0.5);
+    group.add(glz);
+    glazes.push(glz);
+  }
+
+  // 3) Wet Road Puddles near Sanjay Gate & Subhash Chowk
   const puddleMaskCanvas = document.createElement('canvas');
   puddleMaskCanvas.width = 128;
   puddleMaskCanvas.height = 128;
@@ -67,12 +74,8 @@ export function createReflectionsSystem(scene, initialQuality = 'MED') {
   pctx.fillRect(0, 0, 128, 128);
   const puddleAlpha = new THREE.CanvasTexture(puddleMaskCanvas);
 
-  const puddleSpecs = [
-    { x: 0.0, z: -27.5, r: 4.2 }, // right in front of Sanjay Gate so the glowing arch reflects!
-  ];
-
-  // Shared single planar puddle reflector at y=0.03 (zero extra render passes per puddle!)
-  const puddleGeo = new THREE.CircleGeometry(4.4, 20);
+  const firstPuddle = GAMEPLAY_MARKERS.wetPuddles[0];
+  const puddleGeo = new THREE.CircleGeometry(firstPuddle.r, 20);
   const mainPuddle = new Reflector(puddleGeo, {
     clipBias: 0.003,
     textureWidth: w,
@@ -80,24 +83,23 @@ export function createReflectionsSystem(scene, initialQuality = 'MED') {
     color: 0x6b7785,
   });
   mainPuddle.rotation.x = -Math.PI / 2;
-  mainPuddle.position.set(0.0, 0.03, -27.5);
+  mainPuddle.position.set(firstPuddle.x, 0.04, firstPuddle.z);
   group.add(mainPuddle);
   reflectors.push(mainPuddle);
 
-  // Soft wet-rim collar around puddle (ultra-low roughness PBR sheen!)
   const rimMat = new THREE.MeshStandardMaterial({
     color: 0x1e242d,
-    roughness: 0.12,
-    metalness: 0.55,
+    roughness: 0.1,
+    metalness: 0.62,
     alphaMap: puddleAlpha,
     transparent: true,
     opacity: 0.28,
     depthWrite: false,
   });
-  for (const ps of puddleSpecs) {
-    const rim = new THREE.Mesh(new THREE.PlaneGeometry(ps.r * 2.5, ps.r * 2.1), rimMat);
+  for (const ps of GAMEPLAY_MARKERS.wetPuddles) {
+    const rim = new THREE.Mesh(new THREE.PlaneGeometry(ps.r * 2.4, ps.r * 2.1), rimMat);
     rim.rotation.x = -Math.PI / 2;
-    rim.position.set(ps.x, 0.022, ps.z);
+    rim.position.set(ps.x, 0.025, ps.z);
     group.add(rim);
     puddleOverlays.push(rim);
   }
@@ -123,7 +125,7 @@ export function createReflectionsSystem(scene, initialQuality = 'MED') {
     const enabled = q !== 'LOW';
     reflectors.forEach((r) => { r.visible = enabled; });
     puddleOverlays.forEach((p) => { p.visible = enabled; });
-    riverGlazeMat.opacity = enabled ? 0.44 : 0.88;
+    glazeMat.opacity = enabled ? 0.44 : 0.92;
     if (enabled) {
       const sz = computeTexSize(q);
       for (const r of reflectors) {
@@ -141,7 +143,7 @@ export function createReflectionsSystem(scene, initialQuality = 'MED') {
 
   function setNightFactor(nightFactor) {
     const n = THREE.MathUtils.clamp(nightFactor, 0, 1);
-    riverGlazeMat.color.setHex(n > 0.5 ? 0x0a2942 : 0x0f5f87);
+    glazeMat.color.setHex(n > 0.5 ? 0x0a2942 : 0x0f5f87);
   }
 
   setQuality(initialQuality);

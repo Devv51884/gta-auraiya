@@ -698,3 +698,150 @@ export function createBrushedMetalPBR(baseHex = '#cbd5e1', maxAniso = 4, size = 
     roughnessMap: finalizeTexture(roughC, false, 1, 1, maxAniso),
   };
 }
+
+/**
+ * Shared PBR Vehicle Glass Material (exact spec — zero z-fighting, clear sky reflections Day & Night!)
+ */
+export function createVehicleGlassMaterial() {
+  return new THREE.MeshPhysicalMaterial({
+    color: 0x1a2c3d,
+    metalness: 0.2,
+    roughness: 0.06,
+    transparent: true,
+    opacity: 0.58,
+    clearcoat: 1.0,
+    reflectivity: 0.9,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+    envMapIntensity: 1.5,
+  });
+}
+
+/**
+ * Procedural Cement-Concrete (CC) narrow mohalla lane PBR set
+ */
+export function createConcreteLanePBR(maxAniso = 4, size = 256) {
+  const albedoC = createCanvas(size);
+  const roughC = createCanvas(size);
+  const actx = albedoC.getContext('2d');
+  const rctx = roughC.getContext('2d');
+  const heights = new Float32Array(size * size);
+
+  actx.fillStyle = '#9aa0a6';
+  actx.fillRect(0, 0, size, size);
+  rctx.fillStyle = '#dcdcdc';
+  rctx.fillRect(0, 0, size, size);
+
+  // Subtle expansion joints
+  actx.strokeStyle = 'rgba(55, 65, 81, 0.48)';
+  actx.lineWidth = 3;
+  for (let i = 0; i < size; i += 64) {
+    actx.beginPath(); actx.moveTo(0, i); actx.lineTo(size, i); actx.stroke();
+    actx.beginPath(); actx.moveTo(i, 0); actx.lineTo(i, size); actx.stroke();
+  }
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const n = hash2D(x, y);
+      const seam = x % 64 < 3 || y % 64 < 3;
+      heights[y * size + x] = seam ? 0.15 : 0.62 + n * 0.2;
+      if (n > 0.78) {
+        actx.fillStyle = 'rgba(255,255,255,0.06)';
+        actx.fillRect(x, y, 1, 1);
+      } else if (n < 0.18) {
+        actx.fillStyle = 'rgba(0,0,0,0.07)';
+        actx.fillRect(x, y, 1, 1);
+      }
+    }
+  }
+  return {
+    map: finalizeTexture(albedoC, true, 1, 6, maxAniso),
+    normalMap: heightToNormalTexture(heights, size, 1.5, 1, 6, maxAniso),
+    roughnessMap: finalizeTexture(roughC, false, 1, 6, maxAniso),
+  };
+}
+
+/**
+ * Procedural Interlocking Zig-Zag Tile PBR set (mohalla lanes & footpaths)
+ */
+export function createInterlockingTilePBR(maxAniso = 4, size = 256) {
+  const albedoC = createCanvas(size);
+  const roughC = createCanvas(size);
+  const actx = albedoC.getContext('2d');
+  const rctx = roughC.getContext('2d');
+  const heights = new Float32Array(size * size);
+
+  actx.fillStyle = '#7b746f';
+  actx.fillRect(0, 0, size, size);
+  rctx.fillStyle = '#d4d4d4';
+  rctx.fillRect(0, 0, size, size);
+
+  const colors = ['#9a7162', '#8f8882', '#a67b69', '#847e78'];
+  for (let row = 0; row < 8; row++) {
+    for (let col = 0; col < 8; col++) {
+      const off = (row % 2) * 16;
+      actx.fillStyle = colors[(row * 3 + col) % colors.length];
+      actx.fillRect(col * 32 + off - 14, row * 32 + 2, 28, 28);
+    }
+  }
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const seam = y % 32 < 2 || ((x + (Math.floor(y / 32) % 2) * 16) % 32) < 2;
+      heights[y * size + x] = seam ? 0.1 : 0.78 + hash2D(x, y) * 0.12;
+    }
+  }
+  return {
+    map: finalizeTexture(albedoC, true, 1, 6, maxAniso),
+    normalMap: heightToNormalTexture(heights, size, 1.8, 1, 6, maxAniso),
+    roughnessMap: finalizeTexture(roughC, false, 1, 6, maxAniso),
+  };
+}
+
+/**
+ * Procedural Dirt Nehar Patri track PBR set
+ */
+export function createDirtPatriPBR(maxAniso = 4, size = 256) {
+  const albedoC = createCanvas(size);
+  const roughC = createCanvas(size);
+  const actx = albedoC.getContext('2d');
+  const rctx = roughC.getContext('2d');
+  const heights = new Float32Array(size * size);
+
+  actx.fillStyle = '#a0825d';
+  actx.fillRect(0, 0, size, size);
+  rctx.fillStyle = '#ededed';
+  rctx.fillRect(0, 0, size, size);
+
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const n = hash2D(x, y);
+      const track = Math.abs(x - size * 0.3) < 22 || Math.abs(x - size * 0.7) < 22;
+      heights[y * size + x] = track ? 0.38 + n * 0.2 : 0.56 + n * 0.35;
+      if (track) {
+        actx.fillStyle = 'rgba(72, 52, 32, 0.28)';
+        actx.fillRect(x, y, 1, 1);
+      } else if (n > 0.7) {
+        actx.fillStyle = 'rgba(220, 195, 150, 0.16)';
+        actx.fillRect(x, y, 1, 1);
+      }
+    }
+  }
+  return {
+    map: finalizeTexture(albedoC, true, 24, 1, maxAniso),
+    normalMap: heightToNormalTexture(heights, size, 1.8, 24, 1, maxAniso),
+    roughnessMap: finalizeTexture(roughC, false, 24, 1, maxAniso),
+  };
+}
+
+/**
+ * Procedural Yellow-Black Speed Breaker Stripe Texture
+ */
+export function createSpeedBreakerTexture(maxAniso = 4) {
+  const c = createCanvas(256);
+  c.height = 64;
+  const ctx = c.getContext('2d');
+  for (let i = 0; i < 8; i++) {
+    ctx.fillStyle = i % 2 === 0 ? '#facc15' : '#111827';
+    ctx.fillRect(i * 32, 0, 32, 64);
+  }
+  return finalizeTexture(c, true, 1, 1, maxAniso);
+}
