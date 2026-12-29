@@ -88,6 +88,8 @@ export function createPlayer(scene, startX = 0, startZ = 32.5) {
     grounded: true,
     walkCycle: 0,
     visible: true,
+    pose: 'idle',
+    seated: false,
     health: 100,
     cash: 12500,
     stars: 0,
@@ -105,8 +107,44 @@ export function createPlayer(scene, startX = 0, startZ = 32.5) {
     return diff;
   }
 
+  function applyPose(mode) {
+    state.pose = mode;
+    if (mode === 'car_drive') {
+      // Seated inside car facing -Z, hands reaching toward steering wheel
+      leftLegPivot.rotation.set(1.38, 0, -0.08);
+      rightLegPivot.rotation.set(1.38, 0, 0.08);
+      leftArmPivot.rotation.set(1.16, 0, -0.14);
+      rightArmPivot.rotation.set(1.16, 0, 0.14);
+      bodyRoot.rotation.set(-0.06, 0, 0);
+      bodyRoot.position.set(0, -0.26, 0);
+    } else if (mode === 'bike_ride') {
+      // Straddling bike seat leaning forward gripping handlebars
+      leftLegPivot.rotation.set(0.76, 0, -0.26);
+      rightLegPivot.rotation.set(0.76, 0, 0.26);
+      leftArmPivot.rotation.set(1.14, 0, -0.16);
+      rightArmPivot.rotation.set(1.14, 0, 0.16);
+      bodyRoot.rotation.set(-0.26, 0, 0);
+      bodyRoot.position.set(0, -0.22, 0);
+    } else if (mode === 'rickshaw_ride') {
+      // Upright driver posture on auto/e-rickshaw seat
+      leftLegPivot.rotation.set(1.12, 0, -0.12);
+      rightLegPivot.rotation.set(1.12, 0, 0.12);
+      leftArmPivot.rotation.set(1.02, 0, -0.12);
+      rightArmPivot.rotation.set(1.02, 0, 0.12);
+      bodyRoot.rotation.set(-0.04, 0, 0);
+      bodyRoot.position.set(0, -0.22, 0);
+    } else {
+      leftLegPivot.rotation.set(0, 0, 0);
+      rightLegPivot.rotation.set(0, 0, 0);
+      leftArmPivot.rotation.set(0, 0, 0);
+      rightArmPivot.rotation.set(0, 0, 0);
+      bodyRoot.rotation.set(0, 0, 0);
+      bodyRoot.position.set(0, 0, 0);
+    }
+  }
+
   function update(dt, input, cameraYaw, collision, vehicles = []) {
-    if (!state.visible) return;
+    if (!state.visible || state.seated) return;
 
     // Input vector in camera-relative XZ plane
     let moveForward = 0;
@@ -120,7 +158,6 @@ export function createPlayer(scene, startX = 0, startZ = 32.5) {
     const sprinting = input.sprint && inputLen > 0.1;
     const targetSpeed = inputLen > 0.1 ? (sprinting ? SPRINT_SPEED : WALK_SPEED) : 0;
 
-    // Smooth acceleration/deceleration
     const accel = targetSpeed > state.speed ? 14 : 18;
     state.speed += (targetSpeed - state.speed) * Math.min(1, accel * dt);
 
@@ -128,7 +165,6 @@ export function createPlayer(scene, startX = 0, startZ = 32.5) {
       moveForward /= inputLen;
       moveRight /= inputLen;
 
-      // Camera forward (-sin(cy), -cos(cy)), right (cos(cy), -sin(cy))
       const sinY = Math.sin(cameraYaw);
       const cosY = Math.cos(cameraYaw);
       const dirX = -sinY * moveForward + cosY * moveRight;
@@ -144,7 +180,6 @@ export function createPlayer(scene, startX = 0, startZ = 32.5) {
       state.z += -Math.cos(state.yaw) * state.speed * dt;
     }
 
-    // Jump & Gravity (supports dual-level NH-19 Flyovers, Nehar Pul & Numaish stunt ramps!)
     const groundY = collision.getGroundHeight(state.x, state.z, state.y);
     if (input.jump && state.grounded) {
       state.vy = JUMP_VEL;
@@ -158,7 +193,6 @@ export function createPlayer(scene, startX = 0, startZ = 32.5) {
       state.grounded = true;
     }
 
-    // Solid Box3 MTV push-out vs world buildings, walls, bridge railings & vehicles
     const res = collision.resolveCircleMTV(state.x, state.z, state.radius, state.y);
     state.x = res.x;
     state.z = res.z;
@@ -167,29 +201,27 @@ export function createPlayer(scene, startX = 0, startZ = 32.5) {
     state.x = vRes.x;
     state.z = vRes.z;
 
-    // Sync mesh transform
     group.position.set(state.x, state.y, state.z);
     group.rotation.y = state.yaw;
-    shadowDisc.position.y = groundY + 0.03 - state.y;
+    shadowDisc.position.y = groundY + 0.025 - state.y;
     const shadowScale = Math.max(0.55, 1 - (state.y - groundY) * 0.16);
     shadowDisc.scale.set(shadowScale, shadowScale, 1);
 
-    // Procedural walk / sprint / idle animation
     const speedRatio = Math.min(1, state.speed / SPRINT_SPEED);
     if (state.speed > 0.35 && state.grounded) {
       state.walkCycle += dt * (7.5 + speedRatio * 7.2);
       const swing = Math.sin(state.walkCycle) * (0.45 + speedRatio * 0.45);
-      leftLegPivot.rotation.x = swing;
-      rightLegPivot.rotation.x = -swing;
-      leftArmPivot.rotation.x = -swing * 0.9;
-      rightArmPivot.rotation.x = swing * 0.9;
+      leftLegPivot.rotation.set(swing, 0, 0);
+      rightLegPivot.rotation.set(-swing, 0, 0);
+      leftArmPivot.rotation.set(-swing * 0.9, 0, 0);
+      rightArmPivot.rotation.set(swing * 0.9, 0, 0);
       bodyRoot.position.y = Math.abs(Math.cos(state.walkCycle * 2)) * (0.045 + speedRatio * 0.04);
       bodyRoot.rotation.x = 0.05 + speedRatio * 0.12;
     } else if (!state.grounded) {
-      leftLegPivot.rotation.x = 0.32;
-      rightLegPivot.rotation.x = -0.22;
-      leftArmPivot.rotation.x = -0.4;
-      rightArmPivot.rotation.x = -0.2;
+      leftLegPivot.rotation.set(0.32, 0, 0);
+      rightLegPivot.rotation.set(-0.22, 0, 0);
+      leftArmPivot.rotation.set(-0.4, 0, 0);
+      rightArmPivot.rotation.set(-0.2, 0, 0);
       bodyRoot.rotation.x = 0.06;
     } else {
       const idle = performance.now() * 0.003;
@@ -197,6 +229,10 @@ export function createPlayer(scene, startX = 0, startZ = 32.5) {
       rightLegPivot.rotation.x *= 0.82;
       leftArmPivot.rotation.x *= 0.82;
       rightArmPivot.rotation.x *= 0.82;
+      leftLegPivot.rotation.z = 0;
+      rightLegPivot.rotation.z = 0;
+      leftArmPivot.rotation.z = 0;
+      rightArmPivot.rotation.z = 0;
       bodyRoot.position.y = Math.sin(idle) * 0.015;
       bodyRoot.rotation.x *= 0.82;
     }
@@ -206,18 +242,51 @@ export function createPlayer(scene, startX = 0, startZ = 32.5) {
     group,
     state,
     update,
-    setVisible(vis) {
-      state.visible = vis;
-      group.visible = vis;
+    setPose: applyPose,
+    attachToVehicle(parentGroup, seatOffset = { x: -0.38, y: 0.05, z: 0 }, pose = 'car_drive') {
+      state.seated = true;
+      state.visible = true;
+      state.speed = 0;
+      state.vy = 0;
+      group.visible = true;
+      shadowDisc.visible = false;
+      parentGroup.add(group);
+      group.position.set(seatOffset.x, seatOffset.y, seatOffset.z);
+      group.rotation.set(0, 0, 0);
+      group.scale.setScalar(pose === 'car_drive' ? 0.86 : 0.96);
+      applyPose(pose);
     },
-    setPosition(x, z, yaw = state.yaw) {
+    detachFromVehicle(worldScene, x, y, z, yaw = state.yaw) {
+      state.seated = false;
+      state.visible = true;
       state.x = x;
-      state.y = 0;
+      state.y = y;
       state.z = z;
       state.vy = 0;
       state.speed = 0;
       state.yaw = yaw;
-      group.position.set(x, 0, z);
+      state.grounded = true;
+      worldScene.add(group);
+      group.visible = true;
+      group.scale.setScalar(1);
+      group.position.set(x, y, z);
+      group.rotation.set(0, yaw, 0);
+      shadowDisc.visible = true;
+      shadowDisc.position.y = 0.025;
+      applyPose('idle');
+    },
+    setVisible(vis) {
+      state.visible = vis;
+      group.visible = vis;
+    },
+    setPosition(x, z, yaw = state.yaw, y = 0) {
+      state.x = x;
+      state.y = y;
+      state.z = z;
+      state.vy = 0;
+      state.speed = 0;
+      state.yaw = yaw;
+      group.position.set(x, y, z);
       group.rotation.y = yaw;
     },
   };

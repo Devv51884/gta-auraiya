@@ -1088,17 +1088,17 @@ body.touch-active .hud-cam-hint {
     font-size: 18px;
   }
   .hud-minimap-frame {
-    width: 112px;
-    height: 112px;
+    width: 100px;
+    height: 100px;
   }
   .hud-fps-pill {
-    max-width: 58vw;
+    max-width: 56vw;
     gap: 4px;
     padding: 3px 6px;
   }
   .hud-bottom-left,
   body.touch-active .hud-bottom-left {
-    top: 108px;
+    top: 150px;
     bottom: auto;
     left: max(10px, env(safe-area-inset-left));
   }
@@ -1109,7 +1109,7 @@ body.touch-active .hud-cam-hint {
     max-width: calc(100vw - 16px);
   }
   .hud-speedo {
-    width: min(168px, 46vw);
+    width: min(162px, 44vw);
     padding: 7px 9px 6px;
   }
   .hud-speedo-header {
@@ -1137,12 +1137,22 @@ body.touch-active .hud-cam-hint {
     font-size: 24px;
   }
   .hud-prompt {
-    bottom: max(214px, calc(env(safe-area-inset-bottom) + 214px));
+    bottom: max(216px, calc(env(safe-area-inset-bottom) + 216px));
     font-size: 11px;
     padding: 6px 12px;
-    max-width: 62vw;
+    max-width: 90vw;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+  .hud-toast {
+    top: auto;
+    bottom: max(268px, calc(env(safe-area-inset-bottom) + 268px));
+    max-width: 88vw;
+    white-space: normal;
+    text-align: center;
+    line-height: 1.25;
+    font-size: 10px;
+    padding: 6px 12px;
   }
   .touch-joy-base {
     width: 108px;

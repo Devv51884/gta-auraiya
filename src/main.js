@@ -23,7 +23,7 @@ import { createHUD } from './ui/hud.js';
 
 const isMobileLike =
   'ontouchstart' in window || navigator.maxTouchPoints > 0 || window.innerWidth <= 900;
-let currentQuality = 'HIGH'; // Locked to HIGH by default!
+let currentQuality = isMobileLike ? 'LOW' : 'MED'; // Fast 45-60 FPS mobile default!
 
 // 1) WebGL2 Renderer with ACESFilmicToneMapping & pixelRatio capped at 1.5
 const container = document.getElementById('game-container');
@@ -33,24 +33,24 @@ const renderer = new THREE.WebGLRenderer({
   antialias: !isMobileLike,
   powerPreference: 'high-performance',
 });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, currentQuality === 'LOW' ? 1.0 : 1.5));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.08;
-renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.enabled = currentQuality !== 'LOW';
+renderer.shadowMap.type = currentQuality === 'HIGH' ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
 container.appendChild(renderer.domElement);
 
-// 2) Scene & Camera
+// 2) Scene & Camera (far clip reduced to 150 to cut draw distance for smooth mobile FPS!)
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.25, 1180);
+const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.25, 150);
 
 // 3) Next-Gen PBR Graphics Engine subsystems
 const materialLib = createMaterialLibrary(renderer);
 const env = createEnvironmentSystem(scene, renderer, isMobileLike);
 const collision = new CollisionWorld();
-const culler = createChunkCuller(280);
+const culler = createChunkCuller(140);
 const worldGroup = new THREE.Group();
 scene.add(worldGroup);
 
@@ -61,7 +61,7 @@ buildMohallas(worldGroup, collision, culler, materialLib, materialLib.maxAniso);
 const vegetation = buildVegetation(worldGroup, collision, { isMobileLike });
 
 // 5) Player, Shared Vehicle Materials, Audio & Volumetrics
-const player = createPlayer(scene, 0, 28);
+const player = createPlayer(scene, 2.4, 24.5);
 const vMats = createSharedVehicleMaterials(materialLib);
 const audio = createVehicleAudio();
 
@@ -241,8 +241,7 @@ function handleEnterExit() {
     const exit = activeVehicle.getExitPosition(collision);
     activeVehicle.state.occupied = false;
     activeVehicle = null;
-    player.setPosition(exit.x, exit.z, exit.yaw);
-    player.setVisible(true);
+    player.detachFromVehicle(scene, exit.x, exit.y ?? 0, exit.z, exit.yaw);
     hud.showToast('On Foot • Auraiya (UP 79)');
     return;
   }

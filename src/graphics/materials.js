@@ -916,3 +916,68 @@ export function createYellowBlackKerbTexture(maxAniso = 4, repeatX = 8) {
   ctx.fillRect(0, 0, 256, 64);
   return finalizeTexture(c, true, repeatX, 1, maxAniso);
 }
+
+/**
+ * Tiled Realistic North-Indian Dusty Ochre Soil & Dry Grass Ground PBR (replaces flat grey apron!)
+ */
+export function createIndianGroundPBR(maxAniso = 4, size = 256) {
+  const albedoC = createCanvas(size);
+  const roughC = createCanvas(size);
+  const actx = albedoC.getContext('2d');
+  const rctx = roughC.getContext('2d');
+  const heights = new Float32Array(size * size);
+
+  actx.fillStyle = '#b49467';
+  actx.fillRect(0, 0, size, size);
+  rctx.fillStyle = '#f0f0f0';
+  rctx.fillRect(0, 0, size, size);
+
+  const aImg = actx.getImageData(0, 0, size, size);
+  const ad = aImg.data;
+  const tau = Math.PI * 2;
+  for (let y = 0; y < size; y++) {
+    const ny = (y / size) * tau;
+    for (let x = 0; x < size; x++) {
+      const nx = (x / size) * tau;
+      const n = hash2D(x, y);
+      const n2 = hash2D(x >> 2, y >> 2);
+      // Seamless patches blending dusty ochre dirt & dry olive-green grass
+      const patch =
+        0.5 +
+        0.24 * Math.sin(nx * 2 + Math.cos(ny * 2)) +
+        0.18 * Math.cos(ny * 3 - Math.sin(nx));
+      const grassMix = Math.max(0, Math.min(1, (patch - 0.56) * 2.4));
+      const grit = (n - 0.5) * 26 + (n2 - 0.5) * 18;
+
+      const dirtR = 178 + grit;
+      const dirtG = 146 + grit * 0.88;
+      const dirtB = 100 + grit * 0.72;
+      const grR = 114 + grit * 0.7;
+      const grG = 132 + grit * 0.85;
+      const grB = 72 + grit * 0.55;
+
+      const idx = (y * size + x) * 4;
+      ad[idx] = Math.max(52, Math.min(220, Math.round(dirtR * (1 - grassMix) + grR * grassMix)));
+      ad[idx + 1] = Math.max(52, Math.min(205, Math.round(dirtG * (1 - grassMix) + grG * grassMix)));
+      ad[idx + 2] = Math.max(38, Math.min(160, Math.round(dirtB * (1 - grassMix) + grB * grassMix)));
+      ad[idx + 3] = 255;
+
+      heights[y * size + x] = 0.45 + n * 0.35 + n2 * 0.2;
+    }
+  }
+  actx.putImageData(aImg, 0, 0);
+
+  // Faint small pebbles & scattered dry twigs/dust flecks
+  for (let i = 0; i < 160; i++) {
+    const px = hash2D(i * 1.3, 7.1) * size;
+    const py = hash2D(3.7, i * 2.9) * size;
+    actx.fillStyle = i % 3 === 0 ? 'rgba(92,70,44,0.34)' : 'rgba(222,202,162,0.3)';
+    actx.fillRect(px, py, 2 + (i % 3), 2);
+  }
+
+  return {
+    map: finalizeTexture(albedoC, true, 56, 56, maxAniso),
+    normalMap: heightToNormalTexture(heights, size, 1.5, 56, 56, maxAniso),
+    roughnessMap: finalizeTexture(roughC, false, 56, 56, maxAniso),
+  };
+}

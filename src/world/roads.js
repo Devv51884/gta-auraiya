@@ -10,6 +10,7 @@ import {
 import {
   createDirtPatriPBR,
   createKacchiPatriPBR,
+  createIndianGroundPBR,
   createYellowBlackKerbTexture,
   createSpeedBreakerTexture,
 } from '../graphics/materials.js';
@@ -33,13 +34,13 @@ export function createRoadSignTexture(hi, en, bg = '#15803d', fg = '#ffffff', su
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.font = 'bold 38px "Noto Sans Devanagari", "Segoe UI", sans-serif';
-  ctx.fillText(hi, 256, sub ? 48 : 56);
+  ctx.fillText(hi, 256, sub ? 48 : 56, 464);
   ctx.font = 'bold 28px "Segoe UI", Arial, sans-serif';
-  ctx.fillText(en, 256, sub ? 90 : 104);
+  ctx.fillText(en, 256, sub ? 90 : 104, 464);
   if (sub) {
     ctx.fillStyle = '#fde047';
     ctx.font = 'bold 20px "Segoe UI", Arial, sans-serif';
-    ctx.fillText(sub, 256, 124);
+    ctx.fillText(sub, 256, 124, 464);
   }
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -48,35 +49,33 @@ export function createRoadSignTexture(hi, en, bg = '#15803d', fg = '#ffffff', su
 
 /**
  * Builds the 1000m x 1000m Auraiya terrain & connected road network from auraiyaRoadGraph.js:
+ * - Tiled dusty ochre Indian soil & dry grass PBR ground (NO flat grey surface!)
  * - Weathered Indian PBR asphalt with tire-wear tracks & tar patches
- * - Dusty brown sandy road shoulders (kacchi patri)
- * - Yellow-black painted kerbs & dividers with small green shrubs & night reflectors
- * - Zebra crossings & rumble speed breakers at chaurahas
- * - MANDATORY 3 Elevated NH-19 Flyovers (Jalaun, Khanpur, Dayalpur) with circular piers,
- *   smooth sloped ramps, guardrails (height-filtered!), streetlights & underpass lighting
+ * - Dusty brown sandy road shoulders (kacchi patri) & concrete curbs
+ * - Tightly packed Indian street atmosphere along Subhash Chowk - JC Chauraha Rd
+ *   (shops with shutters, awnings, parked scooters, tangled overhead wires, edge dust)
+ * - MANDATORY 3 Elevated NH-19 Flyovers (Jalaun, Khanpur, Dayalpur)
  * - ALL 3 Concrete Nehar Pul bridges across the Nehar canal (z = -342..-318)
- * - NH-19 green highway gantries, batched street lamps & drooping overhead wires
  */
 export function buildRoadsAndTerrain(worldGroup, collision, materialLib, maxAniso = 4) {
   collision.grid.reserveAllRoads(2.0);
   const lampPositions = [];
 
-  // 1) 1000m x 1000m Warm North-Indian Town Terrain Ground Plane
-  const grassMat = new THREE.MeshStandardMaterial({ color: 0x62804a, roughness: 0.96, metalness: 0.0 });
-  const ground = new THREE.Mesh(new THREE.PlaneGeometry(WORLD_SIZE + 140, WORLD_SIZE + 140, 48, 48), grassMat);
+  // 1) Tiled Realistic North-Indian Dusty Ochre Dirt & Dry Grass PBR Ground (replaces flat grey!)
+  const indianGroundPBR = createIndianGroundPBR(maxAniso, 256);
+  const indianGroundMat = new THREE.MeshStandardMaterial({
+    map: indianGroundPBR.map,
+    normalMap: indianGroundPBR.normalMap,
+    normalScale: new THREE.Vector2(0.42, 0.42),
+    roughnessMap: indianGroundPBR.roughnessMap,
+    roughness: 1.0,
+    metalness: 0.0,
+  });
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(WORLD_SIZE + 140, WORLD_SIZE + 140, 16, 16), indianGroundMat);
   ground.rotation.x = -Math.PI / 2;
-  ground.position.y = -0.06;
+  ground.position.y = -0.02;
   ground.receiveShadow = true;
   worldGroup.add(ground);
-
-  const urbanApron = new THREE.Mesh(
-    new THREE.PlaneGeometry(820, 720),
-    new THREE.MeshStandardMaterial({ color: 0x777976, roughness: 0.94, metalness: 0.02 })
-  );
-  urbanApron.rotation.x = -Math.PI / 2;
-  urbanApron.position.set(0, -0.03, -20);
-  urbanApron.receiveShadow = true;
-  worldGroup.add(urbanApron);
 
   // 2) Original Indian Road PBR Materials
   // Helper: scale PlaneGeometry UVs strictly in WORLD METERS (1 repeat per 4m — zero stretching!)
@@ -493,6 +492,172 @@ export function buildRoadsAndTerrain(worldGroup, collision, materialLib, maxAnis
     wg.setAttribute('position', new THREE.Float32BufferAttribute(wireVerts, 3));
     worldGroup.add(new THREE.LineSegments(wg, new THREE.LineBasicMaterial({ color: 0x0f172a })));
   }
+
+  // 8) Authentic Indian City Street Atmosphere along Subhash Chowk – JC Chauraha Rd (z = 38..170)
+  //    Using shared materials & InstancedMesh so it adds almost zero draw calls!
+  const shopWallColors = [0xd9b38c, 0xc97b63, 0xe8d5b5, 0xbfa07a, 0xd8a48f, 0xc9c2b2];
+  const shopMats = shopWallColors.map((col) => new THREE.MeshStandardMaterial({ color: col, roughness: 0.9, metalness: 0.02 }));
+  const shutterM = materialLib?.shutterMat || new THREE.MeshStandardMaterial({ color: 0x4b5563, roughness: 0.56, metalness: 0.6 });
+  const awningMats = [
+    new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.8 }),
+    new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.8 }),
+    new THREE.MeshStandardMaterial({ color: 0x0369a1, roughness: 0.8 }),
+    new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.8 }),
+  ];
+  const stepMat = new THREE.MeshStandardMaterial({ color: 0xc2b8a8, roughness: 0.92 });
+  const signColors = ['#7c2d12', '#1e3a8a', '#065f46', '#991b1b', '#581c87', '#92400e'];
+  const shopNames = [
+    ['जनरल स्टोर', 'SHARMA KIRANA'],
+    ['मोबाइल रिपेयर', 'UP79 MOBILE'],
+    ['मेडिकल हॉल', 'GUPTA MEDICAL'],
+    ['टी स्टॉल & समोसा', 'AURAIYA CHAI'],
+    ['हार्डवेयर & पेंट', 'VERMA PAINTS'],
+    ['ऑटो पार्ट्स', 'BAJAJ SPARES'],
+  ];
+
+  const streetGroup = new THREE.Group();
+  const crossWireVerts = [];
+  const debrisMatrices = [];
+  const curbStripMatrices = [];
+  const scooterPositions = [];
+
+  for (let i = 0; i < 6; i++) {
+    const sz = 46 + i * 21;
+    // Skip building fronts right inside IndianOil/Munsif Court entrances? Both sit at |x| >= 30+!
+    // Left (x = -19.5) & Right (x = +19.5) tightly packed Indian shops clearing 18m road + kacchi patri
+    for (const side of [-1, 1]) {
+      const sx = side * 19.8;
+      // Leave small side-street gap near Munsif Court (z=88) and IndianOil (z=158)
+      if (side === -1 && Math.abs(sz - 88) < 16) continue;
+      if (side === 1 && Math.abs(sz - 158) < 20) continue;
+      const h = 7.4 + ((i + (side > 0 ? 1 : 0)) % 3) * 3.1;
+      const bw = 9.2;
+      const bd = 14.5;
+      const body = new THREE.Mesh(
+        new THREE.BoxGeometry(bw, h, bd),
+        shopMats[(i * 2 + (side > 0 ? 1 : 0)) % shopMats.length]
+      );
+      body.position.set(sx, h * 0.5, sz);
+      body.receiveShadow = true;
+      streetGroup.add(body);
+      collision.addCenterBox(sx, sz, bw, bd, h, 'Roadside Shop');
+
+      const faceX = sx - side * (bw * 0.5 + 0.08);
+      // Sidewalk concrete step / chabootra
+      const chabootra = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.32, bd - 0.6), stepMat);
+      chabootra.position.set(sx - side * (bw * 0.5 + 0.9), 0.16, sz);
+      streetGroup.add(chabootra);
+
+      // Rolling metal shutter on ground floor
+      const shutter = new THREE.Mesh(new THREE.PlaneGeometry(5.6, 3.0), shutterM);
+      shutter.position.set(faceX, 1.8, sz);
+      shutter.rotation.y = side > 0 ? -Math.PI / 2 : Math.PI / 2;
+      streetGroup.add(shutter);
+
+      // Slanted cloth/tin awning
+      const awning = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.12, 8.6), awningMats[(i + (side > 0 ? 2 : 0)) % awningMats.length]);
+      awning.position.set(sx - side * (bw * 0.5 + 1.0), 3.45, sz);
+      awning.rotation.z = side > 0 ? 0.28 : -0.28;
+      streetGroup.add(awning);
+
+      // Bilingual Hindi/English shop signboard
+      const nameIdx = (i + (side > 0 ? 3 : 0)) % shopNames.length;
+      const sTex = createRoadSignTexture(shopNames[nameIdx][0], shopNames[nameIdx][1], signColors[nameIdx], '#fde047', 'औरैया • UP 79');
+      const sMat = new THREE.MeshStandardMaterial({ map: sTex, emissive: 0xffffff, emissiveMap: sTex, emissiveIntensity: 0.16, roughness: 0.5 });
+      materialLib?.emissiveRegistry?.signboards?.push(sMat);
+      const board = new THREE.Mesh(new THREE.PlaneGeometry(7.2, 1.45), sMat);
+      board.position.set(faceX - side * 0.04, 4.5, sz);
+      board.rotation.y = side > 0 ? -Math.PI / 2 : Math.PI / 2;
+      streetGroup.add(board);
+
+      // Concrete curb segment along road edge
+      dummy.position.set(side * 10.6, 0.12, sz);
+      dummy.rotation.set(0, 0, 0);
+      dummy.scale.set(0.55, 0.24, 15.5);
+      dummy.updateMatrix();
+      curbStripMatrices.push(dummy.matrix.clone());
+
+      // Parked scooters/bikes near curb
+      if ((i + (side > 0 ? 1 : 0)) % 2 === 0) {
+        scooterPositions.push([side * 12.2, sz + (i % 2 === 0 ? -3.2 : 3.0), side > 0 ? Math.PI * 0.55 : -Math.PI * 0.55]);
+      }
+
+      // Tangled overhead black electric wires crisscrossed between left & right shops/poles!
+      for (let w = 0; w < 3; w++) {
+        const zOff = (w - 1) * 3.8;
+        const yBase = 6.3 + w * 0.35;
+        const sag = 0.65 + (w % 2) * 0.45;
+        const x1 = -13.5, x2 = 13.5;
+        for (let s = 0; s < 4; s++) {
+          const t0 = s / 4, t1 = (s + 1) / 4;
+          const y0 = yBase - Math.sin(t0 * Math.PI) * sag;
+          const y1 = yBase - Math.sin(t1 * Math.PI) * sag;
+          crossWireVerts.push(
+            x1 + (x2 - x1) * t0, y0, sz + zOff + (w === 1 ? 2.4 * t0 : 0),
+            x1 + (x2 - x1) * t1, y1, sz + zOff + (w === 1 ? 2.4 * t1 : 0)
+          );
+        }
+      }
+
+      // Scattered dust/debris clumps near kacchi patri edges
+      for (let d = 0; d < 4; d++) {
+        dummy.position.set(side * (10.2 + (d % 3) * 1.1), 0.08, sz - 6 + d * 4.2);
+        dummy.rotation.set(0, d * 1.4 + i, 0);
+        dummy.scale.set(0.55 + (d % 2) * 0.35, 0.14, 0.42);
+        dummy.updateMatrix();
+        debrisMatrices.push(dummy.matrix.clone());
+      }
+    }
+  }
+
+  // Batched concrete curb strips (1 draw call)
+  if (curbStripMatrices.length) {
+    const curbInst = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), curbMat, curbStripMatrices.length);
+    curbStripMatrices.forEach((m, i) => curbInst.setMatrixAt(i, m));
+    curbInst.receiveShadow = true;
+    streetGroup.add(curbInst);
+  }
+
+  // Batched edge dust/rubble debris (1 draw call)
+  if (debrisMatrices.length) {
+    const debInst = new THREE.InstancedMesh(
+      new THREE.DodecahedronGeometry(0.6, 0),
+      new THREE.MeshStandardMaterial({ color: 0x9c8260, roughness: 0.96 }),
+      debrisMatrices.length
+    );
+    debrisMatrices.forEach((m, i) => debInst.setMatrixAt(i, m));
+    streetGroup.add(debInst);
+  }
+
+  // Tangled overhead electric wires (1 LineSegments draw call!)
+  if (crossWireVerts.length) {
+    const cwg = new THREE.BufferGeometry();
+    cwg.setAttribute('position', new THREE.Float32BufferAttribute(crossWireVerts, 3));
+    streetGroup.add(new THREE.LineSegments(cwg, new THREE.LineBasicMaterial({ color: 0x0b0f18 })));
+  }
+
+  // Simple shared-material parked scooters/bikes lining the Indian market street
+  if (scooterPositions.length) {
+    const sTireMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.85 });
+    const sBodyCols = [0xe2e8f0, 0xef4444, 0x1d4ed8, 0x1f2937];
+    const wheelGeo = new THREE.CylinderGeometry(0.26, 0.26, 0.12, 10);
+    wheelGeo.rotateZ(Math.PI / 2);
+    scooterPositions.forEach(([sx, sz, srot], idx) => {
+      const sc = new THREE.Group();
+      const sPaint = new THREE.MeshStandardMaterial({ color: sBodyCols[idx % sBodyCols.length], roughness: 0.4, metalness: 0.3 });
+      const wF = new THREE.Mesh(wheelGeo, sTireMat); wF.position.set(0, 0.26, -0.52);
+      const wR = new THREE.Mesh(wheelGeo, sTireMat); wR.position.set(0, 0.26, 0.52);
+      const ch = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.46, 1.05), sPaint); ch.position.set(0, 0.56, 0.08);
+      const hBar = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.08, 0.08), sTireMat); hBar.position.set(0, 1.02, -0.44);
+      const stem = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.52, 0.2), sPaint); stem.position.set(0, 0.78, -0.42);
+      sc.add(wF, wR, ch, stem, hBar);
+      sc.position.set(sx, 0, sz);
+      sc.rotation.y = srot;
+      streetGroup.add(sc);
+    });
+  }
+
+  worldGroup.add(streetGroup);
 
   return { lampPositions, curbMat, yellowLineMat };
 }

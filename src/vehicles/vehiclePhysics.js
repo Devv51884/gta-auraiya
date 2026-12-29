@@ -1,12 +1,35 @@
 import * as THREE from 'three';
 
+let sharedBlobShadowMat = null;
+function getSharedBlobShadowMat() {
+  if (sharedBlobShadowMat) return sharedBlobShadowMat;
+  const c = document.createElement('canvas');
+  c.width = 128; c.height = 128;
+  const ctx = c.getContext('2d');
+  const g = ctx.createRadialGradient(64, 64, 12, 64, 64, 60);
+  g.addColorStop(0.0, 'rgba(0,0,0,0.62)');
+  g.addColorStop(0.58, 'rgba(0,0,0,0.32)');
+  g.addColorStop(1.0, 'rgba(0,0,0,0.0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 128, 128);
+  sharedBlobShadowMat = new THREE.MeshBasicMaterial({
+    map: new THREE.CanvasTexture(c),
+    transparent: true,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+  });
+  return sharedBlobShadowMat;
+}
+
 /**
  * Vehicle Physics Controller with:
- * - Solid Box3 MTV push-out vs world buildings/props/railings & Vehicle-vs-Vehicle separation
- * - Bridge elevation (Nehar Pul) & stunt ramp launch gravity (Numaish Maidan!)
- * - IndianOil dispenser high-speed crash explosion callback
- * - Heavier mass, slower accel & wider turning radius for full-size Buses
- * - Explicit door-based entry/exit coordinate projection (2.8m from front door!)
+ * - Automatic Box3 groundOffset snapping so wheels sit strictly on the road surface
+ * - Soft circular/oval blob shadow directly under EVERY vehicle at groundY + 0.02
+ * - Realistic arcade-sim physics: smooth ACCEL, stronger BRAKE_FORCE, rolling drag,
+ *   steering active ONLY when |speed| > 0.5 with reversed steering in reverse, dynamic pitch/roll
+ * - Solid Box3 MTV push-out vs buildings/dividers/poles/railings & Vehicle-vs-Vehicle separation
+ * - Safe left-door localToWorld(-1.8, 0, 0) exit projection
  */
 export function createDrivableVehicle(scene, config) {
   const {
@@ -16,9 +39,42 @@ export function createDrivableVehicle(scene, config) {
   } = config;
 
   const { group, bodyGroup, wheels, frontWheelPivots, sirenLights, halfWidth, halfLength, doors } = model;
-  group.position.set(startX, 0, startZ);
+
+  // Compute exact groundOffset from Box3 if model wasn't already pre-seated to y = 0
+  let groundOffset = typeof model.groundOffset === 'number' ? model.groundOffset : null;
+  if (groundOffset === null) {
+    bodyGroup.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(bodyGroup);
+    groundOffset = Number.isFinite(box.min.y) && !box.isEmpty() ? -box.min.y : 0;
+  }
+
+  // Ensure every vehicle (GLB AND procedural!) has a grounded soft blob shadow plane
+  let shadowDisc = model.shadowDisc || null;
+  if (!shadowDisc) {
+    shadowDisc = new THREE.Mesh(
+      new THREE.PlaneGeometry(halfWidth * 2.55, halfLength * 2.25),
+      getSharedBlobShadowMat()
+    );
+    shadowDisc.rotation.x = -Math.PI / 2;
+    shadowDisc.position.y = 0.02;
+    group.add(shadowDisc);
+  }
+
+  group.position.set(startX, groundOffset, startZ);
   group.rotation.y = startYaw;
   scene.add(group);
+
+  const seatOffset = model.seatOffset || (
+    isBus ? { x: -0.78, y: 0.72, z: -(halfLength - 1.55) }
+    : isBike ? { x: 0, y: 0.24, z: 0.06 }
+    : id?.includes('rickshaw') || id?.includes('auto') ? { x: 0, y: 0.36, z: -0.3 }
+    : { x: -0.38, y: 0.16, z: 0.04 }
+  );
+  const seatPose = model.seatPose || (
+    isBike ? 'bike_ride'
+    : id?.includes('rickshaw') || id?.includes('auto') ? 'rickshaw_ride'
+    : 'car_drive'
+  );
 
   const state = {
     x: startX, y: 0, z: startZ, vy: 0,
@@ -29,6 +85,7 @@ export function createDrivableVehicle(scene, config) {
     drifting: false,
     health: 100,
     grounded: true,
+    groundOffset,
   };
 
   function getDoorWorldPositions() {
@@ -40,9 +97,6 @@ export function createDrivableVehicle(scene, config) {
     }));
   }
 
-  /**
-   * Door-based entry detection (never measures distance from distant bus center!)
-   */
   function getDistanceToNearestDoor(px, pz) {
     let best = Infinity;
     for (const dp of getDoorWorldPositions()) {
@@ -53,19 +107,29 @@ export function createDrivableVehicle(scene, config) {
   }
 
   function getExitPosition(collision) {
-    const candidates = getDoorWorldPositions();
+    group.updateMatrixWorld(true);
+    const leftOffset = new THREE.Vector3(isBus ? -2.2 : isBike ? -1.2 : -1.8, 0, 0);
+    const rightOffset = new THREE.Vector3(isBus ? 2.2 : isBike ? 1.2 : 1.8, 0, 0);
+    const candidates = [
+      group.localToWorld(leftOffset),
+      group.localToWorld(rightOffset),
+    ];
     for (const dp of candidates) {
-      const res = collision.resolveCircleMTV(dp.x, dp.z, 0.55, state.y);
-      if (Math.hypot(res.x - dp.x, res.z - dp.z) < 0.8) {
-        return { x: res.x, z: res.z, yaw: state.yaw };
+      const gY = collision.getGroundHeight(dp.x, dp.z, state.y);
+      const res = collision.resolveCircleMTV(dp.x, dp.z, 0.52, gY);
+      if (Math.hypot(res.x - dp.x, res.z - dp.z) < 0.75) {
+        return { x: res.x, y: gY, z: res.z, yaw: state.yaw };
       }
     }
     const fallback = candidates[0];
-    return { x: fallback.x, z: fallback.z, yaw: state.yaw };
+    const gY = collision.getGroundHeight(fallback.x, fallback.z, state.y);
+    return { x: fallback.x, y: gY, z: fallback.z, yaw: state.yaw };
   }
 
+  const ACCEL = accel;
+  const BRAKE_FORCE = brakeDecel * 1.15;
+
   function update(dt, input, isPlayerDriving, collision, allVehicles, particles, callbacks = {}) {
-    // Flashing UP-112 police lightbar strobes!
     if (sirenLights) {
       const flash = Math.floor(performance.now() * 0.008) % 2 === 0;
       sirenLights.redMat.emissiveIntensity = flash ? 2.8 : 0.2;
@@ -81,40 +145,44 @@ export function createDrivableVehicle(scene, config) {
       handbrake = !!input.handbrake;
     }
 
-    // Acceleration / braking / rolling drag
+    // Arcade-sim acceleration, stronger braking force, natural rolling resistance
     if (throttle > 0) {
-      state.speed += accel * throttle * dt;
+      if (state.speed < -0.5) state.speed += BRAKE_FORCE * dt;
+      else state.speed += ACCEL * throttle * dt;
     } else if (throttle < 0) {
-      if (state.speed > 0.5) state.speed -= brakeDecel * dt;
-      else state.speed += accel * 0.55 * throttle * dt;
+      if (state.speed > 0.5) state.speed -= BRAKE_FORCE * dt;
+      else state.speed += ACCEL * 0.58 * throttle * dt;
     } else {
-      const drag = isBus ? 5.2 : 4.2;
+      const drag = isBus ? 5.6 : 4.6;
       if (Math.abs(state.speed) <= drag * dt) state.speed = 0;
       else state.speed -= Math.sign(state.speed) * drag * dt;
     }
 
     if (handbrake) {
-      state.speed *= Math.max(0, 1 - (isBus ? 2.8 : 2.2) * dt);
+      state.speed *= Math.max(0, 1 - (isBus ? 2.9 : 2.4) * dt);
       state.drifting = Math.abs(state.speed) > 4.5 && Math.abs(steerIn) > 0.05;
     } else {
       state.drifting = false;
     }
 
     state.speed = Math.max(-reverseSpeed, Math.min(maxSpeed, state.speed));
-    state.steer += (steerIn - state.steer) * Math.min(1, 9 * dt);
+    state.steer += (steerIn - state.steer) * Math.min(1, 9.5 * dt);
 
-    const speedFactor = Math.min(1, Math.abs(state.speed) / (isBus ? 6.5 : 4.0));
-    const dirSign = state.speed >= -0.05 ? 1 : -1;
-    const effectiveSteerRate = state.drifting ? steerRate * 1.38 : steerRate;
-    state.yaw += state.steer * effectiveSteerRate * speedFactor * dirSign * dt;
+    // Steering applies ONLY when moving (|speed| > 0.5), reverses cleanly when backing up
+    if (Math.abs(state.speed) > 0.5) {
+      const speedFactor = Math.min(1, Math.abs(state.speed) / (isBus ? 7.0 : 4.5));
+      const dirSign = state.speed >= 0 ? 1 : -1;
+      const effectiveSteerRate = state.drifting ? steerRate * 1.42 : steerRate;
+      state.yaw += state.steer * effectiveSteerRate * speedFactor * dirSign * dt;
+    }
 
-    // Integrate XZ movement
+    // Forward direction: -Z when yaw = 0 (GAS drives forward, BRK brakes/reverses!)
     const vx = -Math.sin(state.yaw) * state.speed;
     const vz = -Math.cos(state.yaw) * state.speed;
     state.x += vx * dt;
     state.z += vz * dt;
 
-    // Dual-level Flyover / Bridge elevation & stunt ramp launch gravity!
+    // Ground height + bridge/flyover elevation + stunt ramps
     const groundY = collision.getGroundHeight(state.x, state.z, state.y);
     if (state.y <= groundY + 0.14 && state.vy <= 0.1) {
       const prevGround = collision.getGroundHeight(state.x - vx * dt, state.z - vz * dt, state.y);
@@ -134,7 +202,7 @@ export function createDrivableVehicle(scene, config) {
       }
     }
 
-    // Solid Box3 MTV push-out vs world buildings/railings/dispensers (height-filtered!)
+    // Solid Box3 MTV push-out vs buildings, dividers, poles, railings & dispensers
     const radius = Math.min(halfWidth, halfLength) * 0.96;
     const res = collision.resolveCircleMTV(state.x, state.z, radius, state.y, {
       onHit: (entry) => {
@@ -151,7 +219,6 @@ export function createDrivableVehicle(scene, config) {
       if (impact > 9 && isPlayerDriving && callbacks.onImpact) callbacks.onImpact(impact);
     }
 
-    // Solid Vehicle-vs-Vehicle MTV separation (respects flyover height!)
     const vRes = collision.resolveAgainstVehicles(state.x, state.z, radius * 0.92, allVehicles, api, state.y);
     if (vRes.hit) {
       state.x = vRes.x;
@@ -159,32 +226,44 @@ export function createDrivableVehicle(scene, config) {
       state.speed *= 0.35;
     }
 
-    // Drift smoke & tire dust behind rear axle
+    // Drift smoke & tire dust
     if (particles && state.grounded && (state.drifting || (Math.abs(state.speed) > 12 && Math.abs(state.steer) > 0.3))) {
-      if (Math.random() < 0.65) {
+      if (Math.random() < 0.6) {
         const rearZ = halfLength * 0.68;
         const sx = state.x + Math.sin(state.yaw) * rearZ + (Math.random() - 0.5) * halfWidth;
         const sz = state.z + Math.cos(state.yaw) * rearZ + (Math.random() - 0.5) * halfWidth;
-        particles.spawn(sx, state.y + 0.15, sz, vx, vz);
+        particles.spawn(sx, state.y + 0.12, sz, vx, vz);
       }
     }
 
-    // Sync transform + body pitch/roll (dynamic bike lean angle!) + wheel spin/steering
-    group.position.set(state.x, state.y, state.z);
+    // Ground-snapped transform + dynamic pitch/roll + pinned blob shadow at groundY + 0.02!
+    group.position.set(state.x, state.y + groundOffset, state.z);
     group.rotation.y = state.yaw;
+
     const rollTarget = isBike
       ? state.steer * Math.min(0.42, Math.abs(state.speed) * 0.018)
-      : -state.steer * Math.min(0.08, Math.abs(state.speed) * 0.004);
+      : -state.steer * Math.min(0.09, Math.abs(state.speed) * 0.0045) * (state.drifting ? 1.45 : 1);
+    const pitchTarget = throttle * (isBike ? -0.055 : -0.032) * (throttle < 0 && state.speed > 1 ? 1.4 : 1);
     bodyGroup.rotation.z = THREE.MathUtils.lerp(bodyGroup.rotation.z, rollTarget, Math.min(1, (isBike ? 10 : 8) * dt));
-    bodyGroup.rotation.x = THREE.MathUtils.lerp(bodyGroup.rotation.x, throttle * (isBike ? -0.045 : -0.025), Math.min(1, 8 * dt));
+    bodyGroup.rotation.x = THREE.MathUtils.lerp(bodyGroup.rotation.x, pitchTarget, Math.min(1, 9 * dt));
 
-    for (const w of wheels) w.rotation.x -= (state.speed * dt) / 0.38;
-    for (const fp of frontWheelPivots) fp.rotation.y = state.steer * 0.42;
+    // Keep blob shadow glued right on the road surface below wheels
+    shadowDisc.position.y = groundY + 0.02 - (state.y + groundOffset);
+    const sScale = Math.max(0.58, 1 - (state.y - groundY) * 0.14);
+    shadowDisc.scale.set(sScale, sScale, 1);
+
+    if (Array.isArray(wheels)) {
+      for (const w of wheels) w.rotation.x -= (state.speed * dt) / 0.38;
+    }
+    if (Array.isArray(frontWheelPivots)) {
+      for (const fp of frontWheelPivots) fp.rotation.y = state.steer * 0.42;
+    }
   }
 
   const api = {
     id, name, plate, isBus, isPolice, isCommercial, isBike, minimapColor,
-    group, bodyGroup,
+    group, bodyGroup, shadowDisc,
+    seatOffset, seatPose, groundOffset,
     wheels: Array.isArray(wheels) ? wheels : [],
     frontWheelPivots: Array.isArray(frontWheelPivots) ? frontWheelPivots : [],
     sirenLights: sirenLights || null,

@@ -145,8 +145,8 @@ export function buildVegetation(worldGroup, collision, { isMobileLike = false } 
       shrubInst.setColorAt(i, tmpColor);
     }
     shrubInst.instanceColor.needsUpdate = true;
-    shrubInst.castShadow = true;
-    shrubInst.receiveShadow = true;
+    shrubInst.castShadow = false;
+    shrubInst.receiveShadow = false;
     worldGroup.add(shrubInst);
   }
 

@@ -347,10 +347,11 @@ export function createVehicleManager(scene, vMats, materialLib, collision, envMa
       v.isAI = false;
       v.state.speed *= 0.25; // smooth brake on hijack
       const exit = v.getExitPosition(collision);
-      spawnExitingDriver(exit.x, v.state.y, exit.z, v.state.yaw + Math.PI * 0.5);
+      spawnExitingDriver(exit.x, exit.y ?? v.state.y, exit.z, v.state.yaw + Math.PI * 0.5);
     }
     v.state.occupied = true;
-    player.setVisible(false);
+    // Attach player directly into vehicle's bodyGroup so tilting/turning keeps player 100% locked!
+    player.attachToVehicle(v.bodyGroup || v.group, v.seatOffset, v.seatPose);
     let wantedAdded = 0;
     if (v.isPolice) {
       player.state.stars = Math.min(5, Math.max(player.state.stars + 1, 1));
@@ -425,10 +426,14 @@ export function createVehicleManager(scene, vMats, materialLib, collision, envMa
       }
 
       const pitch = Math.max(-0.22, Math.min(0.22, Math.atan2(v.state.y - prevY, Math.max(0.05, Math.abs(v.state.speed) * dt))));
-      v.group.position.set(v.state.x, v.state.y, v.state.z);
+      const goff = v.groundOffset || 0;
+      v.group.position.set(v.state.x, v.state.y + goff, v.state.z);
       v.group.rotation.order = 'YXZ';
       v.group.rotation.y = v.state.yaw;
       v.group.rotation.x = v.state.speed > 0.5 ? pitch : 0;
+      if (v.shadowDisc) {
+        v.shadowDisc.position.y = v.state.y + 0.02 - (v.state.y + goff);
+      }
 
       // Spin wheels only on vehicles with separated wheel pivots
       if (v.wheels?.length) {

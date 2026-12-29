@@ -20,7 +20,10 @@ export const GLB_VEHICLE_SPECS = {
     name: 'Range Rover GT',
     hasMergedWheels: true,
     isBike: false,
+    forwardFlip: true, // front lamps at +Z in GLB -> rotate PI to face -Z
     plateY: 0.58,
+    seatOffset: { x: -0.42, y: 0.14, z: 0.05 },
+    seatPose: 'car_drive',
   },
   bike: {
     url: '/models/bike.glb',
@@ -28,7 +31,10 @@ export const GLB_VEHICLE_SPECS = {
     name: 'Super Bike',
     hasMergedWheels: true,
     isBike: true,
+    forwardFlip: false,
     plateY: 0.48,
+    seatOffset: { x: 0, y: 0.24, z: 0.06 },
+    seatPose: 'bike_ride',
   },
   skoda: {
     url: '/models/skoda.glb',
@@ -36,7 +42,11 @@ export const GLB_VEHICLE_SPECS = {
     name: 'Skoda Fabia',
     hasMergedWheels: true,
     isBike: false,
+    forwardFlip: true, // trunk glass at -Z, front at +Z -> rotate PI to face -Z
+    useBodyBounds: true, // ignore stray Brakes.001 / stitch bounding box outliers
     plateY: 0.46,
+    seatOffset: { x: -0.36, y: 0.02, z: 0.02 },
+    seatPose: 'car_drive',
   },
   mercedes: {
     url: '/models/mercedes.glb',
@@ -44,7 +54,10 @@ export const GLB_VEHICLE_SPECS = {
     name: 'Mercedes A200L',
     hasMergedWheels: false,
     isBike: false,
+    forwardFlip: true, // front bumper/grille at +Z -> rotate PI to face -Z
     plateY: 0.46,
+    seatOffset: { x: -0.38, y: 0.05, z: 0.04 },
+    seatPose: 'car_drive',
   },
   porsche: {
     url: '/models/porsche.glb',
@@ -52,7 +65,10 @@ export const GLB_VEHICLE_SPECS = {
     name: 'Porsche 911 Turbo',
     hasMergedWheels: true,
     isBike: false,
+    forwardFlip: true, // tall round headlights at +Z -> rotate PI to face -Z
     plateY: 0.42,
+    seatOffset: { x: -0.35, y: -0.04, z: 0.08 },
+    seatPose: 'car_drive',
   },
 };
 
@@ -184,10 +200,42 @@ function detectIsolatedWheels(root, spec, modelSize) {
 }
 
 /**
+ * Compute bounding box ignoring stray/outlier meshes (e.g. skoda Brakes.001 / Stitch).
+ * Prefers tire meshes for groundY so rubber tires ALWAYS kiss y = 0 precisely!
+ */
+function computeAccurateBounds(root, spec) {
+  root.updateMatrixWorld(true);
+  const fullBox = new THREE.Box3().setFromObject(root);
+  const bodyBox = new THREE.Box3();
+  const tireBox = new THREE.Box3();
+  const tmp = new THREE.Box3();
+
+  root.traverse((obj) => {
+    if (!obj.isMesh || !obj.geometry) return;
+    const nm = `${obj.name || ''} ${obj.material?.name || ''}`;
+    tmp.setFromObject(obj);
+    if (tmp.isEmpty()) return;
+    if (/tire|tyre/i.test(nm)) {
+      tireBox.union(tmp);
+    }
+    if (!spec.useBodyBounds || /carpaint|body|door|tire|tyre|glass|window|windscreen|trunk|bumper|plate/i.test(nm)) {
+      if (!/brakes\.001|stitch/i.test(nm)) {
+        bodyBox.union(tmp);
+      }
+    }
+  });
+
+  const bounds = !bodyBox.isEmpty() ? bodyBox : fullBox;
+  const groundMinY = !tireBox.isEmpty() ? tireBox.min.y : bounds.min.y;
+  return { bounds, groundMinY };
+}
+
+/**
  * Normalize a loaded GLTF scene:
- * - Detect longest horizontal axis (X vs Z) & rotate inner pivot so vehicle faces -Z (our controller's forward).
- * - Scale to targetLength (meters).
- * - Seat bottom tires precisely at y = 0 and center horizontally on X/Z.
+ * - Detect longest horizontal axis (X vs Z) & rotate inner pivot so vehicle faces -Z (GAS drives forward!).
+ * - Apply spec.forwardFlip (Math.PI) when a Sketchfab car's hood faces +Z.
+ * - Scale to targetLength (meters) using clean exterior bounds.
+ * - Seat bottom RUBBER TIRES precisely at y = 0 and center horizontally on X/Z.
  */
 function normalizeGLB(gltfScene, spec) {
   const wrapper = new THREE.Group();
@@ -195,44 +243,45 @@ function normalizeGLB(gltfScene, spec) {
   pivot.add(gltfScene);
   wrapper.add(pivot);
 
-  gltfScene.updateMatrixWorld(true);
-  const rawBox = new THREE.Box3().setFromObject(gltfScene);
+  const { bounds: rawBox } = computeAccurateBounds(gltfScene, spec);
   const rawSize = new THREE.Vector3();
   const rawCenter = new THREE.Vector3();
   rawBox.getSize(rawSize);
   rawBox.getCenter(rawCenter);
 
-  // Move raw model center to pivot origin
   gltfScene.position.sub(rawCenter);
 
-  // Orient longest horizontal axis along Z (forward = -Z)
+  // Orient longest horizontal axis along Z, and flip 180° when hood faces +Z!
   if (rawSize.x > rawSize.z) {
     pivot.rotation.y = Math.PI / 2;
   }
+  if (spec.forwardFlip) {
+    pivot.rotation.y += Math.PI;
+  }
 
-  // Recompute bounds after rotation
   wrapper.updateMatrixWorld(true);
-  const rotBox = new THREE.Box3().setFromObject(pivot);
+  const { bounds: rotBox } = computeAccurateBounds(pivot, spec);
   const rotSize = new THREE.Vector3();
   rotBox.getSize(rotSize);
 
   const scaleFactor = spec.targetLength / Math.max(0.01, rotSize.z);
   pivot.scale.setScalar(scaleFactor);
 
-  // Ground bottom precisely at y = 0 and center X/Z
+  // Ground rubber tire bottom precisely at y = 0 and center X/Z
   wrapper.updateMatrixWorld(true);
-  const finalBox = new THREE.Box3().setFromObject(pivot);
+  const { bounds: finalBox, groundMinY } = computeAccurateBounds(pivot, spec);
   const finalCenter = new THREE.Vector3();
   finalBox.getCenter(finalCenter);
   pivot.position.x -= finalCenter.x;
   pivot.position.z -= finalCenter.z;
-  pivot.position.y -= finalBox.min.y;
+  pivot.position.y -= groundMinY;
 
   wrapper.updateMatrixWorld(true);
+  const { bounds: seatedBox } = computeAccurateBounds(pivot, spec);
   const size = new THREE.Vector3();
-  new THREE.Box3().setFromObject(pivot).getSize(size);
+  seatedBox.getSize(size);
 
-  return { wrapper, pivot, size };
+  return { wrapper, pivot, size, groundOffset: 0 };
 }
 
 /**
@@ -309,7 +358,7 @@ export function instantiateGLBVehicle(key, { plate = 'UP 79 AQ 0001', isCommerci
   // Clone materials only when needed so envMap & glass replacements apply cleanly
   optimizeMaterials(clone, envMap);
 
-  const { wrapper, pivot, size } = normalizeGLB(clone, spec);
+  const { wrapper, pivot, size, groundOffset } = normalizeGLB(clone, spec);
   const group = new THREE.Group();
   const bodyGroup = new THREE.Group();
   bodyGroup.add(wrapper);
@@ -318,14 +367,14 @@ export function instantiateGLBVehicle(key, { plate = 'UP 79 AQ 0001', isCommerci
   const { wheels, frontWheelPivots } = detectIsolatedWheels(pivot, spec, size);
   attachPlates(bodyGroup, size, plate, isCommercial, spec.isBike);
 
-  // Soft grounded contact shadow (near-zero GPU cost instead of 1.68M shadow-map tris!)
+  // Soft grounded oval blob shadow (stays locked right on road surface y = groundY + 0.02!)
   if (!sharedContactShadowMat) {
     const sc = document.createElement('canvas');
     sc.width = 128; sc.height = 128;
     const sctx = sc.getContext('2d');
-    const sg = sctx.createRadialGradient(64, 64, 14, 64, 64, 62);
-    sg.addColorStop(0.0, 'rgba(0,0,0,0.62)');
-    sg.addColorStop(0.65, 'rgba(0,0,0,0.34)');
+    const sg = sctx.createRadialGradient(64, 64, 12, 64, 64, 60);
+    sg.addColorStop(0.0, 'rgba(0,0,0,0.68)');
+    sg.addColorStop(0.55, 'rgba(0,0,0,0.38)');
     sg.addColorStop(1.0, 'rgba(0,0,0,0.0)');
     sctx.fillStyle = sg;
     sctx.fillRect(0, 0, 128, 128);
@@ -339,11 +388,11 @@ export function instantiateGLBVehicle(key, { plate = 'UP 79 AQ 0001', isCommerci
     });
   }
   const shadowDisc = new THREE.Mesh(
-    new THREE.PlaneGeometry(size.x * 1.18, size.z * 1.12),
+    new THREE.PlaneGeometry(size.x * 1.24, size.z * 1.15),
     sharedContactShadowMat
   );
   shadowDisc.rotation.x = -Math.PI / 2;
-  shadowDisc.position.y = 0.03;
+  shadowDisc.position.y = 0.02;
   group.add(shadowDisc);
 
   const halfWidth = Math.max(0.45, size.x * 0.5);
@@ -353,12 +402,16 @@ export function instantiateGLBVehicle(key, { plate = 'UP 79 AQ 0001', isCommerci
   return {
     group,
     bodyGroup,
+    shadowDisc,
+    groundOffset,
     wheels,
     frontWheelPivots,
     sirenLights: null,
     halfWidth,
     halfLength,
     isBike: spec.isBike,
+    seatOffset: spec.seatOffset || (spec.isBike ? { x: 0, y: 0.24, z: 0.06 } : { x: -0.38, y: 0.05, z: 0.04 }),
+    seatPose: spec.seatPose || (spec.isBike ? 'bike_ride' : 'car_drive'),
     doors: [
       { lx: -doorOffsetX, lz: -0.1 },
       { lx: doorOffsetX, lz: -0.1 },
