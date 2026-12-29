@@ -19,6 +19,8 @@ import { createSharedVehicleMaterials } from './vehicles/vehicleFactory.js';
 import { preloadAllVehicleGLBs } from './vehicles/modelLoader.js';
 import { createVehicleManager } from './vehicles/vehicleManager.js';
 import { createCameraController } from './camera/cameraController.js';
+import { createNPCManager } from './characters/npcManager.js';
+import { loadAuraiyaOSMMap } from './world/osmMapLoader.js';
 import { createHUD } from './ui/hud.js';
 
 const isMobileLike =
@@ -241,7 +243,7 @@ function handleEnterExit() {
     const exit = activeVehicle.getExitPosition(collision);
     activeVehicle.state.occupied = false;
     activeVehicle = null;
-    player.setPosition(exit.x, exit.z, exit.yaw);
+    player.detachFromVehicle(exit);
     player.setVisible(true);
     hud.showToast('On Foot • Auraiya (UP 79)');
     return;
@@ -249,6 +251,7 @@ function handleEnterExit() {
   if (nearbyVehicle) {
     const res = vehicleManager.hijackOrEnter(nearbyVehicle, player);
     activeVehicle = nearbyVehicle;
+    player.attachToVehicle(activeVehicle);
     camCtrl.setYaw(activeVehicle.state.yaw);
     if (res.wantedAdded > 0) {
       wantedDecayTimer = 30;
@@ -330,16 +333,23 @@ window.__GTA_AURAIYA__ = {
   }),
 };
 
-// Preload all 5 optimized GLB vehicle models, then spawn unified vehicle fleet!
+// Pedestrian NPC Manager (all 5 downloaded FBX/GLB NPCs)
+const npcManager = createNPCManager(scene, collision, { envMap: env.getActiveEnvMap() });
+
+// Preload all 5 optimized GLB vehicle models, OSM map data, Player.FBX & 5 NPCs asynchronously!
 async function initVehicles() {
-  hud.showToast('Loading 3D vehicles (Range Rover, Bike, Skoda, Mercedes, Porsche)...', 3500);
-  await preloadAllVehicleGLBs();
+  hud.showToast('Loading 3D vehicles & real Auraiya map data...', 3500);
+  await Promise.allSettled([preloadAllVehicleGLBs(), loadAuraiyaOSMMap()]);
   vehicleManager = createVehicleManager(scene, vMats, materialLib, collision, env.getActiveEnvMap());
   vehicles = vehicleManager.vehicles;
   for (const v of vehicles) {
     volumetrics.attachVehicleHeadlights(v.group, v.category === 'rickshaw' ? 'rickshaw' : v.id);
   }
-  hud.showToast('Welcome to GTA Auraiya • 5 Real 3D Vehicles & 14 Mohallas!', 3400);
+  hud.showToast('Welcome to GTA Auraiya • UP 79 Open World!', 3400);
+
+  // Stream FBX/GLB characters in background without blocking initial 60 FPS frame!
+  player.hydrateFBX(env.getActiveEnvMap());
+  npcManager.init();
 }
 initVehicles();
 
@@ -354,6 +364,7 @@ function animate(now) {
 
   lmRes.update(dt, elapsed);
   vegetation.update(elapsed);
+  npcManager.update(dt);
 
   if (activeVehicle) {
     activeVehicle.update(dt, input, true, collision, vehicles, particles, {

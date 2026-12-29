@@ -201,6 +201,11 @@ function normalizeGLB(gltfScene, spec) {
   if (rawSize.x > rawSize.z) {
     pivot.rotation.y = Math.PI / 2;
   }
+  // Fix Bike forward axis: rotate 180° so bike mesh faces exact forward (-Z) of controller
+  // and GAS accelerates forward while BRK brakes/reverses properly!
+  if (spec.isBike) {
+    pivot.rotation.y += Math.PI;
+  }
 
   // Recompute bounds after rotation
   wrapper.updateMatrixWorld(true);

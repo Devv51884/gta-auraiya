@@ -120,25 +120,39 @@ export class CollisionWorld {
   getGroundHeight(x, z, currentY = 0) {
     let groundY = 0;
 
-    // 1) NH-19 Elevated Flyovers (aligned along X axis!)
+    // 1) NH-19 Elevated Flyovers (aligned along X axis!) — smooth ramp climbing
     for (const f of FLYOVERS) {
-      if (Math.abs(z - f.z) <= f.w * 0.52) {
+      if (Math.abs(z - f.z) <= f.w * 0.58) {
         const halfFlat = f.flatLen * 0.5;
         const totalHalf = halfFlat + f.rampLen;
         const dx = Math.abs(x - f.x);
         if (dx <= halfFlat) {
-          // Flat center span: ONLY snap up if already near deck height!
-          if (currentY >= f.deckY - 2.2) {
+          // Flat center span: snap when entity is already near deck level
+          if (currentY >= f.deckY - 2.6) {
             groundY = Math.max(groundY, f.deckY);
           }
         } else if (dx <= totalHalf) {
-          // Smooth sloped approach ramp (west or east) — accessible from ground!
-          const t = 1 - (dx - halfFlat) / f.rampLen;
-          const rampH = f.deckY * Math.max(0, Math.min(1, t));
-          if (currentY >= rampH - 2.0) {
+          // Smooth linear/cosine-blended approach ramp (always climbable from ground!)
+          const t = Math.max(0, Math.min(1, 1 - (dx - halfFlat) / f.rampLen));
+          const rampH = f.deckY * t;
+          if (currentY >= rampH - 2.8 || rampH <= 1.2) {
             groundY = Math.max(groundY, rampH);
           }
         }
+      }
+    }
+
+    // 1b) Yamuna Bridge (Jalaun Road / Devkali Mandir crossing Yamuna River at x = -230, z = 416)
+    if (Math.abs(x - (-230)) <= 8.8) {
+      const dz = Math.abs(z - 416);
+      const ybFlat = 44;
+      const ybRamp = 32;
+      const ybY = 5.4;
+      if (dz <= ybFlat) {
+        groundY = Math.max(groundY, ybY);
+      } else if (dz <= ybFlat + ybRamp) {
+        const t = Math.max(0, Math.min(1, 1 - (dz - ybFlat) / ybRamp));
+        groundY = Math.max(groundY, ybY * t);
       }
     }
 

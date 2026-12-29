@@ -310,6 +310,13 @@ export function createHUD(rootEl, callbacks = {}) {
       mctx.lineWidth = Math.max(2, (f.w - 6) * z);
       mctx.beginPath(); mctx.moveTo(tx(f.x - halfTot), tz(f.z)); mctx.lineTo(tx(f.x + halfTot), tz(f.z)); mctx.stroke();
     }
+    // Highlight Yamuna Bridge crossing on minimap
+    mctx.strokeStyle = '#f59e0b';
+    mctx.lineWidth = Math.max(4, 16 * z);
+    mctx.beginPath(); mctx.moveTo(tx(-230), tz(345)); mctx.lineTo(tx(-230), tz(488)); mctx.stroke();
+    mctx.strokeStyle = '#0f172a';
+    mctx.lineWidth = Math.max(2, 11 * z);
+    mctx.beginPath(); mctx.moveTo(tx(-230), tz(345)); mctx.lineTo(tx(-230), tz(488)); mctx.stroke();
     for (const l of LANDMARKS) {
       mctx.fillStyle = l.color;
       mctx.beginPath(); mctx.arc(tx(l.x), tz(l.z), 4.2, 0, Math.PI * 2); mctx.fill();

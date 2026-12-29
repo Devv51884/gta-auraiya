@@ -101,32 +101,24 @@ export function buildOverbridges(
         rRail.rotation.z = -s * slopeAngle;
         rRail.castShadow = true;
         fg.add(rRail);
-        for (let step = 0; step < 3; step++) {
-          const frac = (step + 0.5) / 3;
+        for (let step = 0; step < 5; step++) {
+          const frac = (step + 0.5) / 5;
           const cxStep = f.x + s * (halfFlat + f.rampLen * frac);
           const cyStep = f.deckY * (1 - frac);
           collision.addCenterBox(
             cxStep,
             rz,
-            f.rampLen / 3,
+            f.rampLen / 5,
             0.85,
             cyStep + 2.2,
             'Flyover Ramp Rail',
             'static',
             null,
-            Math.max(0.2, cyStep - 0.4)
+            Math.max(0, cyStep - 0.35)
           );
         }
       }
-      // Solid lower ramp abutment block so ground cars can't clip inside the solid wall
-      collision.addCenterBox(
-        f.x + s * (halfFlat + f.rampLen * 0.25),
-        f.z,
-        f.rampLen * 0.48,
-        f.w - 0.6,
-        f.deckY * 0.65,
-        'Flyover Ramp Wall'
-      );
+      // NOTE: No center-lane blocking wall so vehicles & pedestrians climb smoothly up & down ramps!
     }
 
     // Flat deck crash barrier guardrails & reflectors (height-filtered minY = deckY - 0.4!)
@@ -195,4 +187,68 @@ export function buildOverbridges(
 
     worldGroup.add(fg);
   }
+
+  // ── PROCEDURAL YAMUNA BRIDGE (connecting Jalaun Rd / Devkali Mandir across Yamuna River) ──
+  const ybX = -230;
+  const ybZ = 416;
+  const ybW = 16;
+  const ybFlat = 88;
+  const ybRamp = 32;
+  const ybY = 5.4;
+  const ybGroup = new THREE.Group();
+  const ybDeck = new THREE.Mesh(new THREE.BoxGeometry(ybW, 1.0, ybFlat), concreteMat);
+  ybDeck.position.set(ybX, ybY - 0.5, ybZ);
+  ybDeck.castShadow = true;
+  ybDeck.receiveShadow = true;
+  const ybTop = new THREE.Mesh(new THREE.PlaneGeometry(ybW - 1.4, ybFlat), deckAsphaltMat);
+  ybTop.rotation.x = -Math.PI / 2;
+  ybTop.position.set(ybX, ybY + 0.02, ybZ);
+  ybTop.receiveShadow = true;
+  ybGroup.add(ybDeck, ybTop);
+
+  const ybRailMat = makeRailMat(ybFlat);
+  for (const sx of [-1, 1]) {
+    const rx = ybX + sx * (ybW * 0.5 - 0.4);
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(0.7, 1.2, ybFlat), ybRailMat);
+    rail.position.set(rx, ybY + 0.6, ybZ);
+    ybGroup.add(rail);
+    collision.addCenterBox(rx, ybZ, 0.85, ybFlat, ybY + 2.4, 'Yamuna Bridge Rail', 'static', null, ybY - 0.3);
+  }
+
+  const ybRampHyp = Math.hypot(ybY, ybRamp);
+  const ybSlope = Math.atan2(ybY, ybRamp);
+  for (const sz of [-1, 1]) {
+    const rz = ybZ + sz * (ybFlat * 0.5 + ybRamp * 0.5);
+    const rMesh = new THREE.Mesh(new THREE.BoxGeometry(ybW, 0.85, ybRampHyp), concreteMat);
+    rMesh.position.set(ybX, ybY * 0.5 - 0.42, rz);
+    rMesh.rotation.x = sz * ybSlope;
+    rMesh.receiveShadow = true;
+    const rTop = new THREE.Mesh(new THREE.PlaneGeometry(ybW - 1.4, ybRampHyp), deckAsphaltMat);
+    rTop.rotation.order = 'XYZ';
+    rTop.rotation.x = -Math.PI / 2 + sz * ybSlope;
+    rTop.position.set(ybX, ybY * 0.5 + 0.03, rz);
+    rTop.receiveShadow = true;
+    ybGroup.add(rMesh, rTop);
+  }
+
+  // Concrete piers descending into Yamuna riverbed
+  for (let pz = ybZ - 34; pz <= ybZ + 34; pz += 17) {
+    for (const px of [ybX - 5.2, ybX + 5.2]) {
+      const pier = new THREE.Mesh(new THREE.CylinderGeometry(1.05, 1.25, ybY + 2.5, 12), pierMat);
+      pier.position.set(px, (ybY - 2.5) * 0.5, pz);
+      pier.castShadow = true;
+      ybGroup.add(pier);
+    }
+  }
+  const ybSignMat = new THREE.MeshStandardMaterial({
+    map: createRoadSignTexture('यमुना पुल • औरैया', 'YAMUNA BRIDGE • JALAUN ROAD', '#0e7490', '#fde047', 'YAMUNA RIVER CROSSING'),
+    emissive: 0xffffff,
+    emissiveIntensity: 0.12,
+    roughness: 0.45,
+  });
+  materialLib?.emissiveRegistry?.signboards?.push(ybSignMat);
+  const ybBoard = new THREE.Mesh(new THREE.BoxGeometry(10, 1.6, 0.2), ybSignMat);
+  ybBoard.position.set(ybX, ybY + 4.4, ybZ - ybFlat * 0.5);
+  ybGroup.add(ybBoard);
+  worldGroup.add(ybGroup);
 }

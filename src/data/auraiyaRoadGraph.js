@@ -137,6 +137,14 @@ export const ROAD_EDGES = [
   { id: 'jc_inner_e', from: 'jc_chauraha', to: 'jc_east', width: 18, tier: 'main', median: true, name: 'JC Chauraha - Police Line Rd', hi: 'जे.सी. चौराहा रोड' },
   { id: 'jc_far_east', from: 'jc_east', to: 'jc_far_e', width: 16, tier: 'connector', median: false, name: 'East Ring Road', hi: 'पूर्व रिंग रोड' },
 
+  // Sanjay Gate -> Numaish Maidan -> Jamalsahay continuous corridor
+  { id: 'sanjay_to_ladies', from: 'sanjay_gate', to: 'ladies_market_junc', width: 12, tier: 'connector', median: false, name: 'Ladies Market Rd', hi: 'लेडीज मार्केट रोड', raw: { x1: 96, z1: 0, x2: 96, z2: -88 } },
+  { id: 'ladies_to_homeganj', from: 'ladies_market_junc', to: 'homeganj_junc', width: 11, tier: 'connector', median: false, name: 'Ladies Market - Homeganj Rd', hi: 'लेडीज मार्केट - होमगंज', raw: { x1: 96, z1: -88, x2: -115, z2: -88 } },
+  { id: 'homeganj_to_tehsil', from: 'homeganj_junc', to: 'tehsil_junc', width: 11, tier: 'connector', median: false, name: 'Tehsil Branch Rd', hi: 'तहसील मार्ग', raw: { x1: -115, z1: -88, x2: -185, z2: -88 } },
+  { id: 'tehsil_entry', from: 'tehsil_junc', to: 'tehsil_gate', width: 10, tier: 'connector', median: false, name: 'Tehsil Auraiya Rd', hi: 'तहसील औरैया', raw: { x1: -185, z1: -88, x2: -185, z2: -155 } },
+  { id: 'east_to_numaish', from: 'east_market_junc', to: 'numaish_gate', width: 15, tier: 'main', median: false, name: 'Sanjay Gate - Numaish Maidan Rd', hi: 'नुमाइश मैदान मार्ग', raw: { x1: 260, z1: 0, x2: 348, z2: 305 } },
+  { id: 'numaish_to_jamalsahay', from: 'numaish_gate', to: 'jamalsahay_end', width: 14, tier: 'connector', median: false, name: 'Numaish - Jamalsahay Rd', hi: 'नुमाइश - जमालशाह', raw: { x1: 348, z1: 305, x2: 445, z2: 305 } },
+  { id: 'yamuna_bridge_link', from: 'devkali_junc', to: 'yamuna_south', width: 16, tier: 'main', median: false, name: 'Yamuna Bridge Rd', hi: 'यमुना पुल मार्ग', raw: { x1: -230, z1: 345, x2: -230, z2: 488 } },
   // Drivable dirt Nehar Patri tracks along the Nehar Canal (z = -340)
   { id: 'nehar_patri_n', from: 'nehar_p_nw', to: 'nehar_p_ne', width: 7.5, tier: 'dirt', median: false, name: 'Nehar Patri (North)', hi: 'नहर पटरी', raw: { x1: -470, z1: -348, x2: 470, z2: -348 } },
   { id: 'nehar_patri_s', from: 'nehar_p_sw', to: 'nehar_p_se', width: 7.5, tier: 'dirt', median: false, name: 'Nehar Patri (South)', hi: 'नहर पटरी', raw: { x1: -470, z1: -312, x2: 470, z2: -312 } },

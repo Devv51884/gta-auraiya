@@ -53,15 +53,20 @@ export function createDrivableVehicle(scene, config) {
   }
 
   function getExitPosition(collision) {
-    const candidates = getDoorWorldPositions();
-    for (const dp of candidates) {
-      const res = collision.resolveCircleMTV(dp.x, dp.z, 0.55, state.y);
-      if (Math.hypot(res.x - dp.x, res.z - dp.z) < 0.8) {
-        return { x: res.x, z: res.z, yaw: state.yaw };
+    // Compute left-side door world position via group.localToWorld so player exits cleanly on the left!
+    group.updateMatrixWorld(true);
+    const localLeft = doors[0] || { lx: -(halfWidth + 0.85), lz: 0 };
+    const wpLeft = group.localToWorld(new THREE.Vector3(localLeft.lx, 0, localLeft.lz));
+    const localRight = doors[1] || { lx: halfWidth + 0.85, lz: 0 };
+    const wpRight = group.localToWorld(new THREE.Vector3(localRight.lx, 0, localRight.lz));
+
+    for (const wp of [wpLeft, wpRight]) {
+      const res = collision.resolveCircleMTV(wp.x, wp.z, 0.55, state.y);
+      if (Math.hypot(res.x - wp.x, res.z - wp.z) < 0.9) {
+        return { x: res.x, z: res.z, y: collision.getGroundHeight(res.x, res.z, state.y), yaw: state.yaw };
       }
     }
-    const fallback = candidates[0];
-    return { x: fallback.x, z: fallback.z, yaw: state.yaw };
+    return { x: wpLeft.x, z: wpLeft.z, y: collision.getGroundHeight(wpLeft.x, wpLeft.z, state.y), yaw: state.yaw };
   }
 
   function update(dt, input, isPlayerDriving, collision, allVehicles, particles, callbacks = {}) {
@@ -114,13 +119,19 @@ export function createDrivableVehicle(scene, config) {
     state.x += vx * dt;
     state.z += vz * dt;
 
-    // Dual-level Flyover / Bridge elevation & stunt ramp launch gravity!
+    // Dual-level Flyover / Bridge elevation & smooth ramp pitch matching!
+    const prevGround = collision.getGroundHeight(state.x - vx * dt, state.z - vz * dt, state.y);
     const groundY = collision.getGroundHeight(state.x, state.z, state.y);
-    if (state.y <= groundY + 0.14 && state.vy <= 0.1) {
-      const prevGround = collision.getGroundHeight(state.x - vx * dt, state.z - vz * dt, state.y);
+    let rampPitch = 0;
+    if (state.y <= groundY + 0.35 && state.vy <= 0.15) {
       const slope = (groundY - prevGround) / Math.max(0.001, dt);
+      const horizStep = Math.hypot(vx * dt, vz * dt);
+      if (horizStep > 0.02) {
+        rampPitch = THREE.MathUtils.clamp(Math.atan2(groundY - prevGround, horizStep), -0.26, 0.26);
+      }
       state.y = groundY;
-      state.vy = slope > 2.8 && state.speed > 12 ? Math.min(12.5, slope * 0.85) : 0;
+      // Only launch on steep stunt ramps (> 0.26 rad), smoothly climb flyover ramps!
+      state.vy = Math.abs(rampPitch) > 0.22 && slope > 3.2 && state.speed > 13 ? Math.min(11.5, slope * 0.72) : 0;
       state.grounded = true;
     } else {
       state.vy -= 22 * dt;
@@ -176,7 +187,8 @@ export function createDrivableVehicle(scene, config) {
       ? state.steer * Math.min(0.42, Math.abs(state.speed) * 0.018)
       : -state.steer * Math.min(0.08, Math.abs(state.speed) * 0.004);
     bodyGroup.rotation.z = THREE.MathUtils.lerp(bodyGroup.rotation.z, rollTarget, Math.min(1, (isBike ? 10 : 8) * dt));
-    bodyGroup.rotation.x = THREE.MathUtils.lerp(bodyGroup.rotation.x, throttle * (isBike ? -0.045 : -0.025), Math.min(1, 8 * dt));
+    const targetPitch = throttle * (isBike ? -0.045 : -0.025) + rampPitch;
+    bodyGroup.rotation.x = THREE.MathUtils.lerp(bodyGroup.rotation.x, targetPitch, Math.min(1, 9 * dt));
 
     for (const w of wheels) w.rotation.x -= (state.speed * dt) / 0.38;
     for (const fp of frontWheelPivots) fp.rotation.y = state.steer * 0.42;

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { buildHighPolyCharacter } from './graphics/procedural.js';
 import { createFabricPBR } from './graphics/materials.js';
+import { CHARACTER_FILES, loadCharacterModel } from './characters/characterLoader.js';
 
 /**
  * Third-person high-poly procedural player controller with:
@@ -105,7 +106,71 @@ export function createPlayer(scene, startX = 0, startZ = 32.5) {
     return diff;
   }
 
+  // Active character visual (starts as procedural fallback, upgrades smoothly to Player.FBX!)
+  let fbxAnim = null;
+  let fbxWrapper = null;
+  let attachedVehicle = null;
+
+  async function hydrateFBX(envMap = null) {
+    try {
+      const loaded = await loadCharacterModel(CHARACTER_FILES.player, { envMap, isPlayer: true });
+      fbxWrapper = loaded.group;
+      fbxAnim = loaded.anim;
+      bodyRoot.visible = false;
+      group.add(fbxWrapper);
+    } catch (err) {
+      console.warn('[player] Player.FBX not loaded, keeping procedural character:', err?.message || err);
+    }
+  }
+
+  /**
+   * Attach player onto a bike or inside a car cabin:
+   * - On Bike: rotate 180° (Math.PI) so character faces forward toward handlebars!
+   * - In Car/SUV/Bus: lower seatOffset.y & slightly tuck scale so head NEVER clips roof!
+   */
+  function attachToVehicle(vehicle) {
+    attachedVehicle = vehicle;
+    shadowDisc.visible = false;
+    vehicle.group.add(group);
+    if (vehicle.isBike) {
+      group.position.set(0, 0.34, 0.08);
+      group.rotation.set(0.18, Math.PI, 0); // face forward toward handlebars!
+      group.scale.set(0.95, 0.95, 0.95);
+    } else if (vehicle.isBus) {
+      group.position.set(0.62, 0.95, -3.45);
+      group.rotation.set(0, Math.PI, 0);
+      group.scale.set(0.76, 0.72, 0.76);
+    } else {
+      // Lower seatOffset.y + tuck scale so head stays completely inside car cabin under roof!
+      group.position.set(0.36, 0.06, -0.05);
+      group.rotation.set(0, Math.PI, 0);
+      group.scale.set(0.72, 0.66, 0.72);
+    }
+    group.visible = true;
+    fbxAnim?.setState('drive');
+  }
+
+  function detachFromVehicle(exitPos) {
+    attachedVehicle = null;
+    scene.add(group);
+    group.scale.set(1, 1, 1);
+    group.rotation.set(0, exitPos.yaw, 0);
+    shadowDisc.visible = true;
+    state.x = exitPos.x;
+    state.y = exitPos.y ?? 0;
+    state.z = exitPos.z;
+    state.vy = 0;
+    state.speed = 0;
+    state.yaw = exitPos.yaw;
+    group.position.set(state.x, state.y, state.z);
+    fbxAnim?.setState('idle');
+  }
+
   function update(dt, input, cameraYaw, collision, vehicles = []) {
+    if (attachedVehicle) {
+      fbxAnim?.update(dt);
+      return;
+    }
     if (!state.visible) return;
 
     // Input vector in camera-relative XZ plane
@@ -174,6 +239,14 @@ export function createPlayer(scene, startX = 0, startZ = 32.5) {
     const shadowScale = Math.max(0.55, 1 - (state.y - groundY) * 0.16);
     shadowDisc.scale.set(shadowScale, shadowScale, 1);
 
+    // Update FBX AnimationMixer when loaded (Idle / Walk / Run cross-fading)
+    if (fbxAnim) {
+      if (state.speed > SPRINT_SPEED * 0.72 && state.grounded) fbxAnim.setState('run');
+      else if (state.speed > 0.35 && state.grounded) fbxAnim.setState('walk');
+      else fbxAnim.setState('idle');
+      fbxAnim.update(dt);
+    }
+
     // Procedural walk / sprint / idle animation
     const speedRatio = Math.min(1, state.speed / SPRINT_SPEED);
     if (state.speed > 0.35 && state.grounded) {
@@ -206,18 +279,21 @@ export function createPlayer(scene, startX = 0, startZ = 32.5) {
     group,
     state,
     update,
+    hydrateFBX,
+    attachToVehicle,
+    detachFromVehicle,
     setVisible(vis) {
       state.visible = vis;
       group.visible = vis;
     },
-    setPosition(x, z, yaw = state.yaw) {
+    setPosition(x, z, yaw = state.yaw, y = 0) {
       state.x = x;
-      state.y = 0;
+      state.y = y;
       state.z = z;
       state.vy = 0;
       state.speed = 0;
       state.yaw = yaw;
-      group.position.set(x, 0, z);
+      group.position.set(x, y, z);
       group.rotation.y = yaw;
     },
   };

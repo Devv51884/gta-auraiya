@@ -477,9 +477,9 @@ export function buildLandmarks(worldGroup, collision, culler, materialLib, maxAn
     worldGroup.add(step);
   }
 
-  // ── 16) LADIES MARKET (लेडीज मार्केट • x = 78, z = -48) ─────────────────────
+  // ── 16) LADIES MARKET (लेडीज मार्केट • directly opposite Sanjay Gate at x = 96, z = -48) ─
   const ladiesGrp = new THREE.Group();
-  const lmX = 78;
+  const lmX = 96;
   const lmZ = -48;
   // Narrow paved market lane
   const lmLane = new THREE.Mesh(
@@ -551,6 +551,51 @@ export function buildLandmarks(worldGroup, collision, culler, materialLib, maxAn
   worldGroup.add(ladiesGrp);
   culler?.register(ladiesGrp, lmX, lmZ, 44);
   spotlightSpecs.push({ x: lmX, y: 6.2, z: lmZ, scale: 1.2 });
+
+  // ── 17) TEHSIL AURAIYA (branching right off Homeganj at x = -185, z = -155) ──
+  const tehsilGrp = new THREE.Group();
+  const thX = -185;
+  const thZ = -155;
+  const thBody = new THREE.Mesh(new THREE.BoxGeometry(34, 9.2, 22), creamWallMat);
+  thBody.position.set(thX, 4.6, thZ);
+  thBody.castShadow = true;
+  thBody.receiveShadow = true;
+  const thRoof = new THREE.Mesh(new THREE.BoxGeometry(35.2, 0.7, 23.2), sandstoneMat);
+  thRoof.position.set(thX, 9.55, thZ);
+  const thSign = new THREE.Mesh(
+    new THREE.BoxGeometry(12, 2.0, 0.24),
+    makeSignMat('तहसील औरैया', 'TEHSIL AURAIYA • REVENUE OFFICE', '#1e3a8a', '#fde047', 'HOMEGANJ BRANCH ROAD', materialLib)
+  );
+  thSign.position.set(thX, 7.6, thZ + 11.2);
+  tehsilGrp.add(thBody, thRoof, thSign);
+  collision.addCenterBox(thX, thZ, 34, 22, 10, 'Tehsil Auraiya');
+  worldGroup.add(tehsilGrp);
+  culler?.register(tehsilGrp, thX, thZ, 48);
+
+  // ── 18) JAMALSAHAY (past Numaish Maidan at x = 425, z = 305) ──────────────────
+  const jamalGrp = new THREE.Group();
+  const jmX = 425;
+  const jmZ = 305;
+  const jmSign = new THREE.Mesh(
+    new THREE.BoxGeometry(9.6, 1.8, 0.24),
+    makeSignMat('जमालशाह', 'JAMALSAHAY • AURAIYA', '#7c2d12', '#fde047', 'SANJAY GATE → NUMAISH → JAMALSAHAY', materialLib)
+  );
+  jmSign.position.set(jmX, 5.2, jmZ - 11.5);
+  const jmP1 = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.2, 5.6, 8), ironMat);
+  jmP1.position.set(jmX - 4.5, 2.8, jmZ - 11.5);
+  const jmP2 = jmP1.clone();
+  jmP2.position.x = jmX + 4.5;
+  jamalGrp.add(jmSign, jmP1, jmP2);
+  for (let i = 0; i < 3; i++) {
+    const sh = new THREE.Mesh(new THREE.BoxGeometry(8.2, 6.2 + i * 1.1, 8.2), i % 2 === 0 ? creamWallMat : whiteWallMat);
+    sh.position.set(jmX - 10 + i * 10, (6.2 + i * 1.1) * 0.5, jmZ + 12);
+    sh.castShadow = true;
+    sh.receiveShadow = true;
+    jamalGrp.add(sh);
+    collision.addCenterBox(jmX - 10 + i * 10, jmZ + 12, 8.2, 8.2, 9, 'Jamalsahay Shop');
+  }
+  worldGroup.add(jamalGrp);
+  culler?.register(jamalGrp, jmX, jmZ, 48);
 
   return {
     spotlightSpecs,
