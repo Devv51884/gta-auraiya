@@ -184,7 +184,11 @@ export function createDrivableVehicle(scene, config) {
 
   const api = {
     id, name, plate, isBus, isPolice, isCommercial, isBike, minimapColor,
-    group, state, halfWidth, halfLength,
+    group, bodyGroup,
+    wheels: Array.isArray(wheels) ? wheels : [],
+    frontWheelPivots: Array.isArray(frontWheelPivots) ? frontWheelPivots : [],
+    sirenLights: sirenLights || null,
+    state, halfWidth, halfLength,
     colliderRadius: Math.max(halfWidth, halfLength) * 0.85,
     maxSpeed,
     getDoorWorldPositions,

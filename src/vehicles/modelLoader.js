@@ -57,6 +57,7 @@ export const GLB_VEHICLE_SPECS = {
 };
 
 let sharedLoader = null;
+let sharedContactShadowMat = null;
 const templateCache = new Map();
 const pendingLoads = new Map();
 
@@ -96,8 +97,7 @@ function createFastGlassMaterial(originalName = '') {
 function optimizeMaterials(root, envMap) {
   root.traverse((obj) => {
     if (!obj.isMesh) return;
-    obj.castShadow = true;
-    obj.receiveShadow = true;
+    let isGlassMesh = false;
 
     const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
     const replaced = mats.map((m) => {
@@ -108,20 +108,28 @@ function optimizeMaterials(root, envMap) {
       const isGlassName = GLASS_NAME_RE.test(matName) || GLASS_NAME_RE.test(meshName);
 
       if (isTransmission || isGlassName) {
+        isGlassMesh = true;
         const fast = createFastGlassMaterial(matName);
         if (envMap) fast.envMap = envMap;
         return fast;
       }
 
-      if (envMap && 'envMap' in m) {
+      let dirty = false;
+      if (envMap && 'envMap' in m && m.envMap !== envMap) {
         m.envMap = envMap;
         if ('envMapIntensity' in m) m.envMapIntensity = Math.max(m.envMapIntensity || 1.0, 1.15);
+        dirty = true;
       }
-      if (m.map) m.map.colorSpace = THREE.SRGBColorSpace;
-      m.needsUpdate = true;
+      if (m.map && m.map.colorSpace !== THREE.SRGBColorSpace) {
+        m.map.colorSpace = THREE.SRGBColorSpace;
+        dirty = true;
+      }
+      if (dirty) m.needsUpdate = true;
       return m;
     });
 
+    obj.castShadow = false;
+    obj.receiveShadow = !isGlassMesh;
     obj.material = Array.isArray(obj.material) ? replaced : replaced[0];
   });
 }
@@ -309,6 +317,34 @@ export function instantiateGLBVehicle(key, { plate = 'UP 79 AQ 0001', isCommerci
 
   const { wheels, frontWheelPivots } = detectIsolatedWheels(pivot, spec, size);
   attachPlates(bodyGroup, size, plate, isCommercial, spec.isBike);
+
+  // Soft grounded contact shadow (near-zero GPU cost instead of 1.68M shadow-map tris!)
+  if (!sharedContactShadowMat) {
+    const sc = document.createElement('canvas');
+    sc.width = 128; sc.height = 128;
+    const sctx = sc.getContext('2d');
+    const sg = sctx.createRadialGradient(64, 64, 14, 64, 64, 62);
+    sg.addColorStop(0.0, 'rgba(0,0,0,0.62)');
+    sg.addColorStop(0.65, 'rgba(0,0,0,0.34)');
+    sg.addColorStop(1.0, 'rgba(0,0,0,0.0)');
+    sctx.fillStyle = sg;
+    sctx.fillRect(0, 0, 128, 128);
+    const st = new THREE.CanvasTexture(sc);
+    sharedContactShadowMat = new THREE.MeshBasicMaterial({
+      map: st,
+      transparent: true,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+    });
+  }
+  const shadowDisc = new THREE.Mesh(
+    new THREE.PlaneGeometry(size.x * 1.18, size.z * 1.12),
+    sharedContactShadowMat
+  );
+  shadowDisc.rotation.x = -Math.PI / 2;
+  shadowDisc.position.y = 0.03;
+  group.add(shadowDisc);
 
   const halfWidth = Math.max(0.45, size.x * 0.5);
   const halfLength = Math.max(1.0, size.z * 0.5);
