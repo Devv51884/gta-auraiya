@@ -114,10 +114,10 @@ export function createEnvironmentSystem(scene, renderer, isMobileLike = false) {
       }
     `,
   });
-  const skyDome = new THREE.Mesh(new THREE.SphereGeometry(860, 24, 16), skyMat);
+  const skyDome = new THREE.Mesh(new THREE.SphereGeometry(136, 20, 14), skyMat);
   scene.add(skyDome);
 
-  // Soft low-poly clouds
+  // Soft low-poly clouds kept inside far=150 clip plane
   const cloudMat = new THREE.MeshStandardMaterial({
     color: 0xffffff,
     emissive: 0x101828,
@@ -128,32 +128,32 @@ export function createEnvironmentSystem(scene, renderer, isMobileLike = false) {
     opacity: 0.86,
     fog: false,
   });
-  const cloudInst = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(1, 0), cloudMat, 28);
+  const cloudInst = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(1, 0), cloudMat, 18);
   const cdummy = new THREE.Object3D();
-  for (let i = 0; i < 28; i++) {
-    const ang = (i / 28) * Math.PI * 2;
-    const dist = 360 + ((i * 53) % 210);
-    cdummy.position.set(Math.cos(ang) * dist, 122 + ((i * 19) % 44), Math.sin(ang) * dist);
-    cdummy.scale.set(28 + (i % 5) * 6, 8 + (i % 3) * 2.5, 16 + (i % 4) * 4);
+  for (let i = 0; i < 18; i++) {
+    const ang = (i / 18) * Math.PI * 2;
+    const dist = 76 + ((i * 19) % 36);
+    cdummy.position.set(Math.cos(ang) * dist, 38 + ((i * 7) % 16), Math.sin(ang) * dist);
+    cdummy.scale.set(9 + (i % 4) * 2, 2.6 + (i % 2) * 0.8, 5 + (i % 3) * 1.4);
     cdummy.rotation.set(0, ang, 0);
     cdummy.updateMatrix();
     cloudInst.setMatrixAt(i, cdummy.matrix);
   }
   scene.add(cloudInst);
 
-  // Physically correct lights (1024px mobile / 2048px desktop on HIGH, tight ~90m player-following frustum)
-  const hemiLight = new THREE.HemisphereLight(0xd9f0ff, 0xb09468, 1.05);
+  // Physically correct lights (LOW: off for 60fps mobile, MED: 512 PCF, HIGH: 1024 PCFSoft)
+  const hemiLight = new THREE.HemisphereLight(0xd9f0ff, 0xb09468, 1.15);
   scene.add(hemiLight);
 
-  const sunLight = new THREE.DirectionalLight(0xfff0cc, 2.35);
-  sunLight.position.set(68, 92, 54);
-  sunLight.castShadow = true;
-  const initShadowRes = isMobileLike ? 1024 : 2048;
+  const sunLight = new THREE.DirectionalLight(0xfff0cc, 2.45);
+  sunLight.position.set(52, 74, 42);
+  sunLight.castShadow = !isMobileLike;
+  const initShadowRes = isMobileLike ? 512 : 1024;
   sunLight.shadow.mapSize.width = initShadowRes;
   sunLight.shadow.mapSize.height = initShadowRes;
   sunLight.shadow.camera.near = 10;
-  sunLight.shadow.camera.far = 260;
-  const shadowBound = 90;
+  sunLight.shadow.camera.far = 180;
+  const shadowBound = 58;
   sunLight.shadow.camera.left = -shadowBound;
   sunLight.shadow.camera.right = shadowBound;
   sunLight.shadow.camera.top = shadowBound;
@@ -162,20 +162,20 @@ export function createEnvironmentSystem(scene, renderer, isMobileLike = false) {
   scene.add(sunLight);
   scene.add(sunLight.target);
 
-  const fillLight = new THREE.DirectionalLight(0xa5cdfa, 0.5);
-  fillLight.position.set(-55, 36, -60);
+  const fillLight = new THREE.DirectionalLight(0xa5cdfa, 0.55);
+  fillLight.position.set(-45, 30, -48);
   scene.add(fillLight);
 
-  // Visible glowing sun/moon disc following the 24-hour arc
+  // Visible glowing sun/moon disc safely inside camera.far=150
   const sunDisc = new THREE.Mesh(
-    new THREE.SphereGeometry(14, 16, 12),
+    new THREE.SphereGeometry(5.5, 14, 10),
     new THREE.MeshBasicMaterial({ color: 0xffe4a0, fog: false })
   );
   scene.add(sunDisc);
 
   scene.environment = dayEnvRT.texture;
-  scene.background = new THREE.Color(0x90caf2);
-  scene.fog = new THREE.FogExp2(0xdfeadf, 0.0018);
+  scene.background = new THREE.Color(0xbfd1e5);
+  scene.fog = new THREE.Fog(0xbfd1e5, 45, 130);
 
   const rgbeLoader = new RGBELoader();
   async function loadExternalHDRIs() {
@@ -291,7 +291,7 @@ export function createEnvironmentSystem(scene, renderer, isMobileLike = false) {
   }
 
   function applyQuality(quality) {
-    const res = quality === 'HIGH' ? (isMobileLike ? 1024 : 2048) : quality === 'MED' ? 1024 : 512;
+    const res = quality === 'HIGH' ? 1024 : 512;
     sunLight.castShadow = quality !== 'LOW';
     if (sunLight.shadow.mapSize.width !== res) {
       sunLight.shadow.mapSize.width = res;
@@ -307,6 +307,8 @@ export function createEnvironmentSystem(scene, renderer, isMobileLike = false) {
 
   function update(dt, focusX, focusZ, focusY = 0) {
     cloudInst.rotation.y += dt * 0.004;
+    skyDome.position.set(focusX, focusY, focusZ);
+    cloudInst.position.set(focusX, 0, focusZ);
 
     if (!paused) {
       const rate = (24 / CYCLE_DURATION_SEC) * (fastForward ? 24 : 1);
@@ -321,34 +323,30 @@ export function createEnvironmentSystem(scene, renderer, isMobileLike = false) {
     skyMat.uniforms.uWarmth.value = totalWarm;
     skyMat.uniforms.uHorizonTint.value.copy(goldenWarm >= morningWarm ? cGoldenBg : cMorningBg);
 
-    // Background sky color
     tmpColA.copy(cNoonBg).lerp(cMorningBg, morningWarm * 0.65).lerp(cGoldenBg, goldenWarm * 0.85);
     scene.background.lerpColors(tmpColA, cNightBg, nf);
 
-    // Fog color & density (subtle mist in morning, amber haze at sunset, clean at noon)
     tmpColA.copy(cNoonFog).lerp(cMorningFog, morningWarm * 0.72).lerp(cGoldenFog, goldenWarm * 0.85);
     scene.fog.color.lerpColors(tmpColA, cNightFog, nf);
-    scene.fog.density = THREE.MathUtils.lerp(0.00138 + morningWarm * 0.00055, 0.00225, nf);
 
-    // Sun & Moon arc across sky
-    const sunAngle = ((timeHours - 6) / 12) * Math.PI; // 0 at 6am, PI/2 at noon, PI at 6pm
+    const sunAngle = ((timeHours - 6) / 12) * Math.PI;
     const isDayArc = timeHours >= 5.5 && timeHours <= 18.8;
     const arcElev = isDayArc
-      ? Math.max(0.16, Math.sin(Math.max(0.05, Math.min(Math.PI - 0.05, sunAngle))))
+      ? Math.max(0.18, Math.sin(Math.max(0.05, Math.min(Math.PI - 0.05, sunAngle))))
       : 0.72;
-    const arcX = isDayArc ? Math.cos(sunAngle) * 95 : -52;
-    const arcY = arcElev * 98;
-    const arcZ = isDayArc ? 44 : -38;
+    const arcX = isDayArc ? Math.cos(sunAngle) * 72 : -44;
+    const arcY = arcElev * 74;
+    const arcZ = isDayArc ? 36 : -32;
 
     tmpColA.copy(cNoonSun).lerp(cMorningSun, morningWarm * 0.8).lerp(cGoldenSun, goldenWarm * 0.9);
     sunLight.color.lerpColors(tmpColA, cMoon, nf);
-    sunLight.intensity = THREE.MathUtils.lerp(2.4 - totalWarm * 0.5, 0.96, nf);
-    fillLight.intensity = THREE.MathUtils.lerp(0.52, 0.36, nf);
+    sunLight.intensity = THREE.MathUtils.lerp(2.45 - totalWarm * 0.45, 0.98, nf);
+    fillLight.intensity = THREE.MathUtils.lerp(0.55, 0.36, nf);
 
     tmpColA.copy(cNoonHemiSky).lerp(cGoldenHemiSky, totalWarm * 0.7);
     hemiLight.color.lerpColors(tmpColA, cNightHemiSky, nf);
     hemiLight.groundColor.lerpColors(cDayHemiGnd, cNightHemiGnd, nf);
-    hemiLight.intensity = THREE.MathUtils.lerp(1.06 - totalWarm * 0.14, 0.82, nf);
+    hemiLight.intensity = THREE.MathUtils.lerp(1.15 - totalWarm * 0.14, 0.82, nf);
 
     tmpColA.copy(cDayCloud).lerp(cGoldenCloud, totalWarm * 0.75);
     cloudMat.color.lerpColors(tmpColA, cNightCloud, nf);
@@ -356,8 +354,13 @@ export function createEnvironmentSystem(scene, renderer, isMobileLike = false) {
 
     renderer.toneMappingExposure = THREE.MathUtils.lerp(1.06 + totalWarm * 0.06, 1.32, nf);
 
-    // Move visible sun/moon disc
-    sunDisc.position.set(focusX + arcX * 5.2, arcY * 3.8 + 40, focusZ + arcZ * 5.2);
+    // Normalize sun/moon direction safely inside far=150 (distance ~112m)
+    const dirLen = Math.hypot(arcX, arcY, arcZ) || 1;
+    sunDisc.position.set(
+      focusX + (arcX / dirLen) * 112,
+      focusY + (arcY / dirLen) * 112,
+      focusZ + (arcZ / dirLen) * 112
+    );
     sunDisc.material.color.lerpColors(
       goldenWarm > 0.3 ? cGoldenSun : morningWarm > 0.3 ? cMorningSun : new THREE.Color(0xfff3c4),
       new THREE.Color(0xdbeafe),

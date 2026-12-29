@@ -89,6 +89,8 @@ export function createPlayer(scene, startX = 0, startZ = 32.5) {
     grounded: true,
     walkCycle: 0,
     visible: true,
+    pose: 'idle',
+    seated: false,
     health: 100,
     cash: 12500,
     stars: 0,
@@ -130,18 +132,18 @@ export function createPlayer(scene, startX = 0, startZ = 32.5) {
    */
   function attachToVehicle(vehicle) {
     attachedVehicle = vehicle;
+    state.seated = true;
     shadowDisc.visible = false;
     vehicle.group.add(group);
     if (vehicle.isBike) {
       group.position.set(0, 0.34, 0.08);
-      group.rotation.set(0.18, Math.PI, 0); // face forward toward handlebars!
+      group.rotation.set(0.18, Math.PI, 0);
       group.scale.set(0.95, 0.95, 0.95);
     } else if (vehicle.isBus) {
       group.position.set(0.62, 0.95, -3.45);
       group.rotation.set(0, Math.PI, 0);
       group.scale.set(0.76, 0.72, 0.76);
     } else {
-      // Lower seatOffset.y + tuck scale so head stays completely inside car cabin under roof!
       group.position.set(0.36, 0.06, -0.05);
       group.rotation.set(0, Math.PI, 0);
       group.scale.set(0.72, 0.66, 0.72);
@@ -152,10 +154,13 @@ export function createPlayer(scene, startX = 0, startZ = 32.5) {
 
   function detachFromVehicle(exitPos) {
     attachedVehicle = null;
+    state.seated = false;
+    state.grounded = true;
     scene.add(group);
     group.scale.set(1, 1, 1);
     group.rotation.set(0, exitPos.yaw, 0);
     shadowDisc.visible = true;
+    shadowDisc.position.y = 0.025;
     state.x = exitPos.x;
     state.y = exitPos.y ?? 0;
     state.z = exitPos.z;
@@ -167,7 +172,7 @@ export function createPlayer(scene, startX = 0, startZ = 32.5) {
   }
 
   function update(dt, input, cameraYaw, collision, vehicles = []) {
-    if (attachedVehicle) {
+    if (attachedVehicle || state.seated) {
       fbxAnim?.update(dt);
       return;
     }
@@ -185,7 +190,6 @@ export function createPlayer(scene, startX = 0, startZ = 32.5) {
     const sprinting = input.sprint && inputLen > 0.1;
     const targetSpeed = inputLen > 0.1 ? (sprinting ? SPRINT_SPEED : WALK_SPEED) : 0;
 
-    // Smooth acceleration/deceleration
     const accel = targetSpeed > state.speed ? 14 : 18;
     state.speed += (targetSpeed - state.speed) * Math.min(1, accel * dt);
 
@@ -193,7 +197,6 @@ export function createPlayer(scene, startX = 0, startZ = 32.5) {
       moveForward /= inputLen;
       moveRight /= inputLen;
 
-      // Camera forward (-sin(cy), -cos(cy)), right (cos(cy), -sin(cy))
       const sinY = Math.sin(cameraYaw);
       const cosY = Math.cos(cameraYaw);
       const dirX = -sinY * moveForward + cosY * moveRight;
@@ -209,7 +212,6 @@ export function createPlayer(scene, startX = 0, startZ = 32.5) {
       state.z += -Math.cos(state.yaw) * state.speed * dt;
     }
 
-    // Jump & Gravity (supports dual-level NH-19 Flyovers, Nehar Pul & Numaish stunt ramps!)
     const groundY = collision.getGroundHeight(state.x, state.z, state.y);
     if (input.jump && state.grounded) {
       state.vy = JUMP_VEL;
@@ -223,7 +225,6 @@ export function createPlayer(scene, startX = 0, startZ = 32.5) {
       state.grounded = true;
     }
 
-    // Solid Box3 MTV push-out vs world buildings, walls, bridge railings & vehicles
     const res = collision.resolveCircleMTV(state.x, state.z, state.radius, state.y);
     state.x = res.x;
     state.z = res.z;
@@ -232,10 +233,9 @@ export function createPlayer(scene, startX = 0, startZ = 32.5) {
     state.x = vRes.x;
     state.z = vRes.z;
 
-    // Sync mesh transform
     group.position.set(state.x, state.y, state.z);
     group.rotation.y = state.yaw;
-    shadowDisc.position.y = groundY + 0.03 - state.y;
+    shadowDisc.position.y = groundY + 0.025 - state.y;
     const shadowScale = Math.max(0.55, 1 - (state.y - groundY) * 0.16);
     shadowDisc.scale.set(shadowScale, shadowScale, 1);
 
@@ -246,23 +246,21 @@ export function createPlayer(scene, startX = 0, startZ = 32.5) {
       else fbxAnim.setState('idle');
       fbxAnim.update(dt);
     }
-
-    // Procedural walk / sprint / idle animation
     const speedRatio = Math.min(1, state.speed / SPRINT_SPEED);
     if (state.speed > 0.35 && state.grounded) {
       state.walkCycle += dt * (7.5 + speedRatio * 7.2);
       const swing = Math.sin(state.walkCycle) * (0.45 + speedRatio * 0.45);
-      leftLegPivot.rotation.x = swing;
-      rightLegPivot.rotation.x = -swing;
-      leftArmPivot.rotation.x = -swing * 0.9;
-      rightArmPivot.rotation.x = swing * 0.9;
+      leftLegPivot.rotation.set(swing, 0, 0);
+      rightLegPivot.rotation.set(-swing, 0, 0);
+      leftArmPivot.rotation.set(-swing * 0.9, 0, 0);
+      rightArmPivot.rotation.set(swing * 0.9, 0, 0);
       bodyRoot.position.y = Math.abs(Math.cos(state.walkCycle * 2)) * (0.045 + speedRatio * 0.04);
       bodyRoot.rotation.x = 0.05 + speedRatio * 0.12;
     } else if (!state.grounded) {
-      leftLegPivot.rotation.x = 0.32;
-      rightLegPivot.rotation.x = -0.22;
-      leftArmPivot.rotation.x = -0.4;
-      rightArmPivot.rotation.x = -0.2;
+      leftLegPivot.rotation.set(0.32, 0, 0);
+      rightLegPivot.rotation.set(-0.22, 0, 0);
+      leftArmPivot.rotation.set(-0.4, 0, 0);
+      rightArmPivot.rotation.set(-0.2, 0, 0);
       bodyRoot.rotation.x = 0.06;
     } else {
       const idle = performance.now() * 0.003;
@@ -270,6 +268,10 @@ export function createPlayer(scene, startX = 0, startZ = 32.5) {
       rightLegPivot.rotation.x *= 0.82;
       leftArmPivot.rotation.x *= 0.82;
       rightArmPivot.rotation.x *= 0.82;
+      leftLegPivot.rotation.z = 0;
+      rightLegPivot.rotation.z = 0;
+      leftArmPivot.rotation.z = 0;
+      rightArmPivot.rotation.z = 0;
       bodyRoot.position.y = Math.sin(idle) * 0.015;
       bodyRoot.rotation.x *= 0.82;
     }
