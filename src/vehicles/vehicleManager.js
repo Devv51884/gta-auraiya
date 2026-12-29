@@ -350,8 +350,6 @@ export function createVehicleManager(scene, vMats, materialLib, collision, envMa
       spawnExitingDriver(exit.x, exit.y ?? v.state.y, exit.z, v.state.yaw + Math.PI * 0.5);
     }
     v.state.occupied = true;
-    // Attach player directly into vehicle's bodyGroup so tilting/turning keeps player 100% locked!
-    player.attachToVehicle(v.bodyGroup || v.group, v.seatOffset, v.seatPose);
     let wantedAdded = 0;
     if (v.isPolice) {
       player.state.stars = Math.min(5, Math.max(player.state.stars + 1, 1));
