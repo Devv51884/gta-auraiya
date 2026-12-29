@@ -13,6 +13,7 @@ import {
   createYellowBlackKerbTexture,
   createSpeedBreakerTexture,
 } from '../graphics/materials.js';
+import { buildOverbridges } from './overbridges.js';
 
 /**
  * Shared crisp bilingual road signboard texture helper
@@ -78,15 +79,30 @@ export function buildRoadsAndTerrain(worldGroup, collision, materialLib, maxAnis
   worldGroup.add(urbanApron);
 
   // 2) Original Indian Road PBR Materials
-  const makeAsphaltMat = (repX, repY) => {
+  // Helper: scale PlaneGeometry UVs strictly in WORLD METERS (1 repeat per 4m — zero stretching!)
+  const makeWorldUVRoad = (w, h, repeatMeters = 4, segW = 4, segH = 4) => {
+    const geo = new THREE.PlaneGeometry(w, h, segW, segH);
+    const uv = geo.attributes.uv;
+    for (let i = 0; i < uv.count; i++) {
+      uv.setXY(i, uv.getX(i) * (w / repeatMeters), uv.getY(i) * (h / repeatMeters));
+    }
+    uv.needsUpdate = true;
+    return geo;
+  };
+
+  // Build world-space UV asphalt material (1 texture tile per 4m)
+  const makeAsphaltMat = () => {
     const opts = { color: 0x3b414a, roughness: 0.85, metalness: 0.06 };
     if (materialLib?.asphaltPBR) {
       const amap = materialLib.asphaltPBR.map.clone();
-      amap.repeat.set(repX, repY); amap.needsUpdate = true;
+      amap.wrapS = amap.wrapT = THREE.RepeatWrapping;
+      amap.repeat.set(1, 1); amap.needsUpdate = true;
       const anorm = materialLib.asphaltPBR.normalMap.clone();
-      anorm.repeat.set(repX, repY); anorm.needsUpdate = true;
+      anorm.wrapS = anorm.wrapT = THREE.RepeatWrapping;
+      anorm.repeat.set(1, 1); anorm.needsUpdate = true;
       const arough = materialLib.asphaltPBR.roughnessMap.clone();
-      arough.repeat.set(repX, repY); arough.needsUpdate = true;
+      arough.wrapS = arough.wrapT = THREE.RepeatWrapping;
+      arough.repeat.set(1, 1); arough.needsUpdate = true;
       opts.map = amap;
       opts.normalMap = anorm;
       opts.normalScale = new THREE.Vector2(0.32, 0.32);
@@ -96,9 +112,9 @@ export function buildRoadsAndTerrain(worldGroup, collision, materialLib, maxAnis
     }
     return new THREE.MeshStandardMaterial(opts);
   };
-  const asphaltHMat = makeAsphaltMat(6, 2);
-  const asphaltVMat = makeAsphaltMat(2, 6);
-  const deckAsphaltMat = makeAsphaltMat(4, 2);
+  const asphaltHMat = makeAsphaltMat();
+  const asphaltVMat = makeAsphaltMat();
+  const deckAsphaltMat = makeAsphaltMat();
 
   const dirtPBR = createDirtPatriPBR(maxAniso, 256);
   const dirtMat = new THREE.MeshStandardMaterial({
@@ -116,7 +132,7 @@ export function buildRoadsAndTerrain(worldGroup, collision, materialLib, maxAnis
     roughness: 1.0,
   });
 
-  const kerbTex = createYellowBlackKerbTexture(maxAniso, 6);
+  const kerbTex = createYellowBlackKerbTexture(maxAniso, 4); // 4 repeats per 16m divider = 1 repeat per 4m!
   const kerbMat = new THREE.MeshStandardMaterial({ map: kerbTex, roughness: 0.86, metalness: 0.04 });
   const dividerMat = new THREE.MeshStandardMaterial({ map: kerbTex, color: 0xe6e6e6, roughness: 0.84 });
   const breakerMat = new THREE.MeshStandardMaterial({ map: createSpeedBreakerTexture(maxAniso), roughness: 0.78 });
@@ -174,10 +190,8 @@ export function buildRoadsAndTerrain(worldGroup, collision, materialLib, maxAnis
       shoulderMatrices.push(dummy.matrix.clone());
     }
 
-    const roadMesh = new THREE.Mesh(
-      new THREE.PlaneGeometry(isHoriz ? len : r.width, isHoriz ? r.width : len, isHoriz ? 12 : 2, isHoriz ? 2 : 12),
-      mat
-    );
+    const roadGeo = makeWorldUVRoad(isHoriz ? len : r.width, isHoriz ? r.width : len, 4, isHoriz ? 10 : 2, isHoriz ? 2 : 10);
+    const roadMesh = new THREE.Mesh(roadGeo, mat);
     roadMesh.rotation.x = -Math.PI / 2;
     roadMesh.position.set(cx, r.tier === 'dirt' ? 0.028 : r.tier === 'highway' ? 0.024 : 0.016, cz);
     roadMesh.receiveShadow = true;
@@ -329,150 +343,16 @@ export function buildRoadsAndTerrain(worldGroup, collision, materialLib, maxAnis
     worldGroup.add(shrubInst);
   }
 
-  // 3) MANDATORY 3 ELEVATED NH-19 FLYOVERS (ONLY Jalaun, Khanpur, Dayalpur!)
-  const flyoverBulbMat = new THREE.MeshStandardMaterial({ color: 0xfff8dc, emissive: 0xfde68a, emissiveIntensity: 0.75 });
-  const flyoverUnderBulbMat = new THREE.MeshStandardMaterial({ color: 0xffedd5, emissive: 0xfbbf24, emissiveIntensity: 0.65 });
-  materialLib?.emissiveRegistry?.lamps?.push(flyoverBulbMat, flyoverUnderBulbMat);
+  // 3) MANDATORY 3 ELEVATED NH-19 FLYOVERS (delegated to src/world/overbridges.js)
+  buildOverbridges(worldGroup, collision, materialLib, {
+    concreteMat,
+    pierMat,
+    deckAsphaltMat,
+    kerbTex,
+    reflectorMat,
+    createRoadSignTexture,
+  });
   const railSteelMat = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.72, roughness: 0.36 });
-
-  for (const f of FLYOVERS) {
-    const fg = new THREE.Group();
-    const halfFlat = f.flatLen * 0.5;
-    const rampHyp = Math.hypot(f.deckY, f.rampLen);
-    const slopeAngle = Math.atan2(f.deckY, f.rampLen);
-
-    // Central flat elevated deck (top surface exactly at y = f.deckY = 6.2m)
-    const deck = new THREE.Mesh(new THREE.BoxGeometry(f.flatLen, 1.1, f.w), concreteMat);
-    deck.position.set(f.x, f.deckY - 0.55, f.z);
-    deck.castShadow = true;
-    deck.receiveShadow = true;
-    fg.add(deck);
-
-    // Asphalt driving layer on flat deck
-    const deckTop = new THREE.Mesh(new THREE.PlaneGeometry(f.flatLen, f.w - 1.6), deckAsphaltMat);
-    deckTop.rotation.x = -Math.PI / 2;
-    deckTop.position.set(f.x, f.deckY + 0.02, f.z);
-    deckTop.receiveShadow = true;
-    fg.add(deckTop);
-
-    // Sloped West (s=-1) & East (s=+1) approach ramps — fully drivable!
-    for (const s of [-1, 1]) {
-      const rx = f.x + s * (halfFlat + f.rampLen * 0.5);
-      const rampBase = new THREE.Mesh(new THREE.BoxGeometry(rampHyp, 0.9, f.w), concreteMat);
-      rampBase.position.set(rx, f.deckY * 0.5 - 0.45, f.z);
-      rampBase.rotation.z = -s * slopeAngle;
-      rampBase.castShadow = true;
-      rampBase.receiveShadow = true;
-      fg.add(rampBase);
-
-      const rampTop = new THREE.Mesh(new THREE.PlaneGeometry(rampHyp, f.w - 1.6), deckAsphaltMat);
-      rampTop.rotation.order = 'ZYX';
-      rampTop.rotation.z = -s * slopeAngle;
-      rampTop.rotation.x = -Math.PI / 2;
-      rampTop.position.set(rx, f.deckY * 0.5 + 0.03, f.z);
-      rampTop.receiveShadow = true;
-      fg.add(rampTop);
-
-      // Solid earth/concrete embankment side walls beneath ramp
-      const wallShape = new THREE.Shape([
-        new THREE.Vector2(s === -1 ? -f.rampLen : 0, 0),
-        new THREE.Vector2(s === -1 ? 0 : f.rampLen, 0),
-        new THREE.Vector2(s === -1 ? 0 : f.rampLen, s === -1 ? f.deckY : 0),
-        new THREE.Vector2(s === -1 ? -f.rampLen : 0, s === -1 ? 0 : f.deckY),
-      ]);
-      const wallGeo = new THREE.ExtrudeGeometry(wallShape, { depth: f.w - 0.6, bevelEnabled: false });
-      wallGeo.translate(0, 0, -(f.w - 0.6) * 0.5);
-      const embWall = new THREE.Mesh(wallGeo, pierMat);
-      embWall.position.set(f.x + s * halfFlat, 0, f.z);
-      embWall.receiveShadow = true;
-      fg.add(embWall);
-
-      // Ramp guardrails (visual + stepped elevated collider)
-      for (const sz of [-1, 1]) {
-        const rz = f.z + sz * (f.w * 0.5 - 0.45);
-        const rRail = new THREE.Mesh(new THREE.BoxGeometry(rampHyp, 1.05, 0.72), kerbMat);
-        rRail.position.set(rx, f.deckY * 0.5 + 0.5, rz);
-        rRail.rotation.z = -s * slopeAngle;
-        rRail.castShadow = true;
-        fg.add(rRail);
-        for (let step = 0; step < 3; step++) {
-          const frac = (step + 0.5) / 3;
-          const cxStep = f.x + s * (halfFlat + f.rampLen * frac);
-          const cyStep = f.deckY * (1 - frac);
-          collision.addCenterBox(cxStep, rz, f.rampLen / 3, 0.85, cyStep + 2.2, 'Flyover Ramp Rail', 'static', null, Math.max(0.2, cyStep - 0.4));
-        }
-      }
-      // Solid lower ramp abutment block so ground cars can't clip inside the solid concrete wall
-      collision.addCenterBox(f.x + s * (halfFlat + f.rampLen * 0.25), f.z, f.rampLen * 0.48, f.w - 0.6, f.deckY * 0.65, 'Flyover Ramp Wall');
-    }
-
-    // Flat deck crash barrier guardrails & reflectors (height-filtered minY = deckY - 0.4!)
-    for (const sz of [-1, 1]) {
-      const rz = f.z + sz * (f.w * 0.5 - 0.45);
-      const rail = new THREE.Mesh(new THREE.BoxGeometry(f.flatLen, 1.15, 0.75), kerbMat);
-      rail.position.set(f.x, f.deckY + 0.55, rz);
-      rail.castShadow = true;
-      fg.add(rail);
-      collision.addCenterBox(f.x, rz, f.flatLen, 0.9, f.deckY + 2.6, 'Flyover Railing', 'static', null, f.deckY - 0.4);
-
-      for (let px = f.x - halfFlat + 4; px <= f.x + halfFlat - 4; px += 8) {
-        const ref = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.25, 0.82), reflectorMat);
-        ref.position.set(px, f.deckY + 0.95, rz);
-        fg.add(ref);
-      }
-      // Flyover streetlights along top deck edges
-      for (const lx of [f.x - 20, f.x, f.x + 20]) {
-        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.11, 5.2, 8), railSteelMat);
-        pole.position.set(lx, f.deckY + 2.6, rz);
-        const bulb = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.16, 0.36), flyoverBulbMat);
-        bulb.position.set(lx, f.deckY + 5.15, rz - sz * 0.7);
-        fg.add(pole, bulb);
-      }
-    }
-
-    // Painted flyover signboard banner on both N & S faces
-    const bannerMat = new THREE.MeshStandardMaterial({
-      map: createRoadSignTexture(f.hi, f.en, '#14532d', '#fde047', 'NH-19 OVERBRIDGE • KANPUR ↔ ETAWAH'),
-      emissive: 0xffffff,
-      emissiveIntensity: 0.12,
-      roughness: 0.45,
-    });
-    materialLib?.emissiveRegistry?.signboards?.push(bannerMat);
-    const bN = new THREE.Mesh(new THREE.PlaneGeometry(18, 1.85), bannerMat);
-    bN.position.set(f.x, f.deckY - 0.1, f.z - f.w * 0.5 - 0.12); bN.rotation.y = Math.PI;
-    const bS = new THREE.Mesh(new THREE.PlaneGeometry(18, 1.85), bannerMat);
-    bS.position.set(f.x, f.deckY - 0.1, f.z + f.w * 0.5 + 0.12);
-    fg.add(bN, bS);
-
-    // Sturdy circular concrete piers placed cleanly OUTSIDE the N-S underpass lane (dx = ±13.5, ±27)!
-    for (const pxOff of [-27, -13.5, 13.5, 27]) {
-      for (const pzOff of [-6.8, 6.8]) {
-        const px = f.x + pxOff;
-        const pz = f.z + pzOff;
-        const pier = new THREE.Mesh(new THREE.CylinderGeometry(1.0, 1.15, f.deckY - 0.6, 14), pierMat);
-        pier.position.set(px, (f.deckY - 0.6) * 0.5, pz);
-        pier.castShadow = true;
-        pier.receiveShadow = true;
-        fg.add(pier);
-        collision.addCircle(px, pz, 1.15, f.deckY, 'Flyover Pier');
-      }
-      // Cross pier cap beam
-      const cap = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.85, f.w - 1.2), concreteMat);
-      cap.position.set(f.x + pxOff, f.deckY - 1.1, f.z);
-      fg.add(cap);
-    }
-
-    // Subtle warm underpass ceiling lamps so driving UNDER the flyover at night feels alive
-    for (const ux of [-8, 0, 8]) {
-      for (const uz of [-5.5, 5.5]) {
-        const ub = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.14, 0.4), flyoverUnderBulbMat);
-        ub.position.set(f.x + ux, f.deckY - 1.12, f.z + uz);
-        fg.add(ub);
-      }
-    }
-
-    worldGroup.add(fg);
-  }
 
   // 4) Nehar Canal Embankments + Yamuna River Sandy Banks + Satti Talab
   const sandMat = new THREE.MeshStandardMaterial({ color: 0xc2b280, roughness: 0.96 });

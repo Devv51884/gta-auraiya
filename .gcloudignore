@@ -12,3 +12,4 @@ coverage/
 *.map
 *.d.ts
 *.tsbuildinfo
+raw_models/

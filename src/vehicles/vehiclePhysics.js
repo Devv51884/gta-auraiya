@@ -10,7 +10,7 @@ import * as THREE from 'three';
  */
 export function createDrivableVehicle(scene, config) {
   const {
-    id, name, plate, isBus = false, isPolice = false, isCommercial = false,
+    id, name, plate, isBus = false, isPolice = false, isCommercial = false, isBike = false,
     model, maxSpeed, reverseSpeed, accel, brakeDecel, steerRate,
     startX, startZ, startYaw = 0, minimapColor = '#ffffff',
   } = config;
@@ -169,18 +169,21 @@ export function createDrivableVehicle(scene, config) {
       }
     }
 
-    // Sync transform + body pitch/roll + wheel spin/steering
+    // Sync transform + body pitch/roll (dynamic bike lean angle!) + wheel spin/steering
     group.position.set(state.x, state.y, state.z);
     group.rotation.y = state.yaw;
-    bodyGroup.rotation.z = THREE.MathUtils.lerp(bodyGroup.rotation.z, -state.steer * Math.min(0.08, Math.abs(state.speed) * 0.004), Math.min(1, 8 * dt));
-    bodyGroup.rotation.x = THREE.MathUtils.lerp(bodyGroup.rotation.x, throttle * -0.025, Math.min(1, 8 * dt));
+    const rollTarget = isBike
+      ? state.steer * Math.min(0.42, Math.abs(state.speed) * 0.018)
+      : -state.steer * Math.min(0.08, Math.abs(state.speed) * 0.004);
+    bodyGroup.rotation.z = THREE.MathUtils.lerp(bodyGroup.rotation.z, rollTarget, Math.min(1, (isBike ? 10 : 8) * dt));
+    bodyGroup.rotation.x = THREE.MathUtils.lerp(bodyGroup.rotation.x, throttle * (isBike ? -0.045 : -0.025), Math.min(1, 8 * dt));
 
     for (const w of wheels) w.rotation.x -= (state.speed * dt) / 0.38;
     for (const fp of frontWheelPivots) fp.rotation.y = state.steer * 0.42;
   }
 
   const api = {
-    id, name, plate, isBus, isPolice, isCommercial, minimapColor,
+    id, name, plate, isBus, isPolice, isCommercial, isBike, minimapColor,
     group, state, halfWidth, halfLength,
     colliderRadius: Math.max(halfWidth, halfLength) * 0.85,
     maxSpeed,

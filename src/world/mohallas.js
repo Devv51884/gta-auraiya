@@ -31,13 +31,59 @@ export function buildMohallas(worldGroup, collision, culler, materialLib, maxAni
 
   MOHALLAS.forEach((m, mIdx) => {
     const g = new THREE.Group();
+    // Winding tedhi-medhi 4.5m CC / interlocking brick-tile galiyan using CatmullRomCurve3 ribbon meshes!
     const laneMat = mIdx % 2 === 1 ? tileMat : ccMat;
-    const laneW = 4.6;
+    const laneW = 4.5;
+    const makeCurvedRibbon = (pts, width, yOff) => {
+      const curve = new THREE.CatmullRomCurve3(pts);
+      const segs = 16;
+      const positions = [];
+      const uvs = [];
+      const indices = [];
+      let distAcc = 0;
+      let prevPt = curve.getPoint(0);
+      for (let i = 0; i <= segs; i++) {
+        const t = i / segs;
+        const p = curve.getPoint(t);
+        if (i > 0) distAcc += p.distanceTo(prevPt);
+        prevPt = p;
+        const tan = curve.getTangent(t);
+        const nx = -tan.z;
+        const nz = tan.x;
+        positions.push(
+          p.x - nx * width * 0.5, yOff, p.z - nz * width * 0.5,
+          p.x + nx * width * 0.5, yOff, p.z + nz * width * 0.5
+        );
+        const vCoord = distAcc / 4.0; // world-space UV: 1 repeat per 4m
+        uvs.push(0, vCoord, width / 4.0, vCoord);
+        if (i < segs) {
+          const b = i * 2;
+          indices.push(b, b + 1, b + 2, b + 1, b + 3, b + 2);
+        }
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+      geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+      geo.setIndex(indices);
+      geo.computeVertexNormals();
+      const mesh = new THREE.Mesh(geo, laneMat);
+      mesh.receiveShadow = true;
+      return mesh;
+    };
 
-    const hLane = new THREE.Mesh(new THREE.PlaneGeometry(m.w, laneW), laneMat);
-    hLane.rotation.x = -Math.PI / 2; hLane.position.set(m.x, 0.03, m.z); hLane.receiveShadow = true;
-    const vLane = new THREE.Mesh(new THREE.PlaneGeometry(laneW, m.d), laneMat);
-    vLane.rotation.x = -Math.PI / 2; vLane.position.set(m.x, 0.032, m.z); vLane.receiveShadow = true;
+    const wig = (mIdx % 2 === 0 ? 1 : -1) * 3.8;
+    const hLane = makeCurvedRibbon([
+      new THREE.Vector3(m.x - m.w * 0.5, 0, m.z + wig * 0.4),
+      new THREE.Vector3(m.x - m.w * 0.18, 0, m.z - wig),
+      new THREE.Vector3(m.x + m.w * 0.16, 0, m.z + wig * 0.85),
+      new THREE.Vector3(m.x + m.w * 0.5, 0, m.z - wig * 0.35),
+    ], laneW, 0.03);
+    const vLane = makeCurvedRibbon([
+      new THREE.Vector3(m.x - wig * 0.3, 0, m.z - m.d * 0.5),
+      new THREE.Vector3(m.x + wig * 0.9, 0, m.z - m.d * 0.16),
+      new THREE.Vector3(m.x - wig * 0.75, 0, m.z + m.d * 0.18),
+      new THREE.Vector3(m.x, 0, m.z + m.d * 0.5),
+    ], laneW, 0.034);
     g.add(hLane, vLane);
 
     // Rumble speed breakers

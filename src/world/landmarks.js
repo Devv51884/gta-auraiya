@@ -477,6 +477,81 @@ export function buildLandmarks(worldGroup, collision, culler, materialLib, maxAn
     worldGroup.add(step);
   }
 
+  // ── 16) LADIES MARKET (लेडीज मार्केट • x = 78, z = -48) ─────────────────────
+  const ladiesGrp = new THREE.Group();
+  const lmX = 78;
+  const lmZ = -48;
+  // Narrow paved market lane
+  const lmLane = new THREE.Mesh(
+    new THREE.PlaneGeometry(5.6, 40),
+    new THREE.MeshStandardMaterial({ color: 0x6d6763, roughness: 0.9 })
+  );
+  lmLane.rotation.x = -Math.PI / 2;
+  lmLane.position.set(lmX, 0.036, lmZ);
+  lmLane.receiveShadow = true;
+  ladiesGrp.add(lmLane);
+
+  // Entry archway signboard
+  const lmSignMat = makeSignMat('लेडीज मार्केट', 'LADIES MARKET • BAZAAR', '#be185d', '#fde047', 'SAREES • SUITS • BANGLES • COSMETICS', materialLib);
+  const lmBoard = new THREE.Mesh(new THREE.BoxGeometry(7.2, 1.5, 0.22), lmSignMat);
+  lmBoard.position.set(lmX, 4.9, lmZ + 19.5);
+  ladiesGrp.add(lmBoard);
+  for (const sx of [-3.4, 3.4]) {
+    const p = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.16, 5.2, 8), ironMat);
+    p.position.set(lmX + sx, 2.6, lmZ + 19.5);
+    ladiesGrp.add(p);
+    collision.addCircle(lmX + sx, lmZ + 19.5, 0.22, 5.2, 'Ladies Market Pillar');
+  }
+
+  // Colorful saree, suit, bangle & cosmetics shops on both sides + festive overhead cloth shade tarps
+  const shopColors = [0xf472b6, 0xa855f7, 0xfb7185, 0x38bdf8, 0xfbbf24, 0x34d399];
+  const tarpColors = [0xe11d48, 0x0284c7, 0xf59e0b, 0x9333ea, 0x16a34a];
+  const warmShopGlow = new THREE.MeshStandardMaterial({ color: 0xffe4b5, emissive: 0xffb74d, emissiveIntensity: 0.9 });
+  materialLib?.emissiveRegistry?.shops?.push(warmShopGlow);
+
+  for (let i = 0; i < 5; i++) {
+    const sz = lmZ - 15 + i * 7.6;
+    for (const side of [-1, 1]) {
+      const sx = lmX + side * 6.0;
+      const body = new THREE.Mesh(
+        new THREE.BoxGeometry(6.2, 5.6 + (i % 2) * 1.8, 6.4),
+        new THREE.MeshStandardMaterial({ color: shopColors[(i + (side > 0 ? 2 : 0)) % shopColors.length], roughness: 0.78 })
+      );
+      body.position.set(sx, (5.6 + (i % 2) * 1.8) * 0.5, sz);
+      body.castShadow = true;
+      body.receiveShadow = true;
+      const front = new THREE.Mesh(new THREE.BoxGeometry(0.18, 2.5, 5.0), warmShopGlow);
+      front.position.set(sx - side * 3.12, 1.4, sz);
+      // Display rack silhouette outside shop
+      const rack = new THREE.Mesh(new THREE.BoxGeometry(0.45, 1.4, 2.2), new THREE.MeshStandardMaterial({ color: shopColors[(i + 3) % shopColors.length], roughness: 0.65 }));
+      rack.position.set(sx - side * 3.45, 0.7, sz);
+      ladiesGrp.add(body, front, rack);
+      collision.addCenterBox(sx, sz, 6.2, 6.4, 7.2, 'Ladies Market Shop');
+    }
+    // Overhead festive cloth shade tarp stretched across the narrow gali
+    const tarp = new THREE.Mesh(
+      new THREE.PlaneGeometry(7.2, 5.8),
+      new THREE.MeshStandardMaterial({ color: tarpColors[i % tarpColors.length], roughness: 0.85, side: THREE.DoubleSide })
+    );
+    tarp.rotation.x = Math.PI / 2;
+    tarp.position.set(lmX, 4.35 + (i % 2) * 0.25, sz);
+    ladiesGrp.add(tarp);
+
+    // Simple pedestrian shopper silhouettes inside lane
+    const ped = new THREE.Mesh(
+      new THREE.CapsuleGeometry(0.2, 0.9, 4, 6),
+      new THREE.MeshStandardMaterial({ color: shopColors[(i + 1) % shopColors.length], roughness: 0.8 })
+    );
+    ped.position.set(lmX + (i % 2 === 0 ? -1.4 : 1.4), 0.7, sz + 1.5);
+    const pHead = new THREE.Mesh(new THREE.SphereGeometry(0.16, 8, 6), new THREE.MeshStandardMaterial({ color: 0xc28050, roughness: 0.65 }));
+    pHead.position.set(ped.position.x, 1.45, ped.position.z);
+    ladiesGrp.add(ped, pHead);
+  }
+
+  worldGroup.add(ladiesGrp);
+  culler?.register(ladiesGrp, lmX, lmZ, 44);
+  spotlightSpecs.push({ x: lmX, y: 6.2, z: lmZ, scale: 1.2 });
+
   return {
     spotlightSpecs,
     dispenserMeshes,

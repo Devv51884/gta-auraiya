@@ -141,19 +141,19 @@ export function createEnvironmentSystem(scene, renderer, isMobileLike = false) {
   }
   scene.add(cloudInst);
 
-  // Physically correct lights (2048px shadows on HIGH by default!)
+  // Physically correct lights (1024px mobile / 2048px desktop on HIGH, tight ~90m player-following frustum)
   const hemiLight = new THREE.HemisphereLight(0xd9f0ff, 0xb09468, 1.05);
   scene.add(hemiLight);
 
   const sunLight = new THREE.DirectionalLight(0xfff0cc, 2.35);
   sunLight.position.set(68, 92, 54);
   sunLight.castShadow = true;
-  const initShadowRes = 2048;
+  const initShadowRes = isMobileLike ? 1024 : 2048;
   sunLight.shadow.mapSize.width = initShadowRes;
   sunLight.shadow.mapSize.height = initShadowRes;
   sunLight.shadow.camera.near = 10;
-  sunLight.shadow.camera.far = 300;
-  const shadowBound = 115;
+  sunLight.shadow.camera.far = 260;
+  const shadowBound = 90;
   sunLight.shadow.camera.left = -shadowBound;
   sunLight.shadow.camera.right = shadowBound;
   sunLight.shadow.camera.top = shadowBound;
@@ -291,7 +291,7 @@ export function createEnvironmentSystem(scene, renderer, isMobileLike = false) {
   }
 
   function applyQuality(quality) {
-    const res = quality === 'HIGH' ? 2048 : quality === 'MED' ? 1024 : 512;
+    const res = quality === 'HIGH' ? (isMobileLike ? 1024 : 2048) : quality === 'MED' ? 1024 : 512;
     sunLight.castShadow = quality !== 'LOW';
     if (sunLight.shadow.mapSize.width !== res) {
       sunLight.shadow.mapSize.width = res;

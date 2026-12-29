@@ -56,6 +56,15 @@ export const LANDMARKS = [
     desc: 'Arched gateway spanning Main Market Road with lively illuminated shops',
   },
   {
+    id: 'ladies_market',
+    x: 78, z: -48, radius: 24, w: 34, d: 44,
+    type: 'bazaar',
+    en: 'Ladies Market',
+    hi: 'लेडीज मार्केट',
+    color: '#f472b6',
+    desc: 'Bustling narrow saree, suit, bangle & cosmetics lane with overhead cloth shades',
+  },
+  {
     id: 'numaish_maidan',
     x: 348, z: 305, radius: 66, w: 120, d: 98,
     type: 'mela',
@@ -175,7 +184,7 @@ export const LANDMARKS = [
 ];
 
 /**
- * 13 Authentic Auraiya Mohallas nested cleanly between connected road corridors
+ * 14 Authentic Auraiya Mohallas nested cleanly between connected road corridors
  */
 export const MOHALLAS = [
   { id: 'homeganj', x: -115, z: -88, w: 86, d: 68, radius: 42, en: 'Homeganj', hi: 'होमगंज' },
@@ -189,6 +198,7 @@ export const MOHALLAS = [
   { id: 'azad_nagar', x: 356, z: -96, w: 94, d: 76, radius: 44, en: 'Azad Nagar', hi: 'आजाद नगर' },
   { id: 'shivpuri', x: -102, z: 296, w: 92, d: 76, radius: 44, en: 'Shivpuri', hi: 'शिवपुरी' },
   { id: 'padheen_darwaza', x: 185, z: -6, w: 58, d: 44, radius: 28, en: 'Padheen Darwaza', hi: 'पढ़ीन दरवाजा' },
+  { id: 'jamalshah', x: -46, z: -44, w: 62, d: 48, radius: 30, en: 'Jamalshah', hi: 'जमालशाह' },
   { id: 'khanpur_mohalla', x: 138, z: -420, w: 92, d: 68, radius: 42, en: 'Khanpur Mohalla', hi: 'खानपुर' },
   { id: 'dayalpur_mohalla', x: 356, z: -418, w: 92, d: 68, radius: 42, en: 'Dayalpur Mohalla', hi: 'दयालपुर' },
 ];

@@ -1104,28 +1104,45 @@ body.touch-active .hud-cam-hint {
   }
   .hud-bottom-right {
     top: auto;
-    bottom: max(190px, calc(env(safe-area-inset-bottom) + 190px));
-    right: max(10px, env(safe-area-inset-right));
+    bottom: max(210px, calc(env(safe-area-inset-bottom) + 210px));
+    right: max(8px, env(safe-area-inset-right));
+    max-width: calc(100vw - 16px);
   }
   .hud-speedo {
-    width: 156px;
-    padding: 8px 10px 6px;
+    width: min(168px, 46vw);
+    padding: 7px 9px 6px;
+  }
+  .hud-speedo-header {
+    gap: 4px;
+    flex-wrap: wrap;
+  }
+  .hud-vehicle-name {
+    font-size: 9px;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .hud-plate-mini {
+    font-size: 8px;
+    padding: 1px 4px;
   }
   .hud-speedo-svg-wrap {
-    height: 68px;
+    height: 62px;
   }
   .hud-speedo-svg {
-    width: 116px;
-    height: 72px;
+    width: 108px;
+    height: 66px;
   }
   .hud-speed-num {
-    font-size: 26px;
+    font-size: 24px;
   }
   .hud-prompt {
-    bottom: max(206px, calc(env(safe-area-inset-bottom) + 206px));
-    font-size: 12px;
-    padding: 7px 14px;
-    max-width: 82vw;
+    bottom: max(214px, calc(env(safe-area-inset-bottom) + 214px));
+    font-size: 11px;
+    padding: 6px 12px;
+    max-width: 62vw;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .touch-joy-base {
     width: 108px;

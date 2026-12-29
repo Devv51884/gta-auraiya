@@ -74,35 +74,25 @@ export function createReflectionsSystem(scene, initialQuality = 'MED') {
   pctx.fillRect(0, 0, 128, 128);
   const puddleAlpha = new THREE.CanvasTexture(puddleMaskCanvas);
 
+  // Restrict half-res planar Reflector strictly to Yamuna River & Nehar Canal for 50-60 FPS on mobile!
   const firstPuddle = GAMEPLAY_MARKERS.wetPuddles[0];
-  const puddleGeo = new THREE.CircleGeometry(firstPuddle.r, 20);
-  const mainPuddle = new Reflector(puddleGeo, {
-    clipBias: 0.003,
-    textureWidth: w,
-    textureHeight: h,
-    color: 0x6b7785,
-  });
-  mainPuddle.rotation.x = -Math.PI / 2;
-  mainPuddle.position.set(firstPuddle.x, 0.04, firstPuddle.z);
-  group.add(mainPuddle);
-  reflectors.push(mainPuddle);
-
   const rimMat = new THREE.MeshStandardMaterial({
     color: 0x1e242d,
-    roughness: 0.1,
-    metalness: 0.62,
+    roughness: 0.08,
+    metalness: 0.72,
     alphaMap: puddleAlpha,
     transparent: true,
-    opacity: 0.28,
+    opacity: 0.24,
     depthWrite: false,
   });
   for (const ps of GAMEPLAY_MARKERS.wetPuddles) {
-    const rim = new THREE.Mesh(new THREE.PlaneGeometry(ps.r * 2.4, ps.r * 2.1), rimMat);
+    const rim = new THREE.Mesh(new THREE.PlaneGeometry(ps.r * 2.2, ps.r * 1.9), rimMat);
     rim.rotation.x = -Math.PI / 2;
-    rim.position.set(ps.x, 0.025, ps.z);
+    rim.position.set(ps.x, 0.028, ps.z);
     group.add(rim);
     puddleOverlays.push(rim);
   }
+  void firstPuddle;
 
   // Guard reflectors against nested self/sibling reflection render passes
   reflectors.forEach((selfRef) => {

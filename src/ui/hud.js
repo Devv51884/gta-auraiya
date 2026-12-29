@@ -1,5 +1,6 @@
 import { ROADS, WATER_BODIES, LANDMARKS, MOHALLAS, FLYOVERS } from '../data/auraiyaLocations.js';
 import { createFullMap } from './fullMap.js';
+import { createMobileControls } from './mobileControls.js';
 
 /**
  * Modular GTA-Style HUD (100% synced to auraiyaLocations.js):
@@ -257,82 +258,15 @@ export function createHUD(rootEl, callbacks = {}) {
   elQualityBtns.forEach((b) => b.addEventListener('click', (e) => { e.stopPropagation(); setQualityUI(b.dataset.q); onChangeQuality(b.dataset.q); }));
   elSoundBtn.addEventListener('click', (e) => { e.stopPropagation(); elSoundBtn.textContent = onToggleMute() ? 'SFX OFF' : 'SFX ON'; });
 
-  // Mobile Touch Controls
-  const touchLayer = rootEl.querySelector('#touch-layer');
-  const touchFootLeft = rootEl.querySelector('#touch-foot-left');
-  const touchFootRight = rootEl.querySelector('#touch-foot-right');
-  const touchDriveLeft = rootEl.querySelector('#touch-drive-left');
-  const touchDriveRight = rootEl.querySelector('#touch-drive-right');
-  const joyBase = rootEl.querySelector('#touch-joy-base');
-  const joyKnob = rootEl.querySelector('#touch-joy-knob');
-  const tbtnEnter = rootEl.querySelector('#tbtn-enter');
-  const tbtnActionFoot = rootEl.querySelector('#tbtn-action-foot');
-
-  let touchEnabled = isTouchDevice;
-  document.body.classList.toggle('touch-active', touchEnabled);
-  const touchState = { forward: false, backward: false, left: false, right: false, sprint: false, jump: false, handbrake: false };
-  const emitTouch = () => onTouchInput(touchState);
-
-  elTouchBtn.addEventListener('click', (e) => {
-    e.stopPropagation();
-    touchEnabled = !touchEnabled;
-    document.body.classList.toggle('touch-active', touchEnabled);
-    touchLayer.classList.toggle('enabled', touchEnabled);
-    elTouchBtn.textContent = touchEnabled ? 'TOUCH ON' : 'TOUCH';
-    if (!touchEnabled) { Object.keys(touchState).forEach((k) => { touchState[k] = false; }); emitTouch(); }
+  // Mobile Multi-Touch Controls (dedicated module src/ui/mobileControls.js)
+  const mobileControls = createMobileControls(rootEl, {
+    isTouchDevice,
+    onTouchInput,
+    onEnterExit,
+    onAction,
+    onHornChange,
   });
-
-  // Analog Joystick
-  let joyId = null, joyCX = 0, joyCY = 0;
-  const JOY_MAX = 42;
-  const resetJoy = () => {
-    joyId = null;
-    joyKnob.style.transform = 'translate(0px, 0px)';
-    touchState.forward = touchState.backward = touchState.left = touchState.right = false;
-    emitTouch();
-  };
-  const updJoy = (cx, cy) => {
-    let dx = cx - joyCX, dy = cy - joyCY;
-    const d = Math.hypot(dx, dy);
-    if (d > JOY_MAX) { dx = (dx / d) * JOY_MAX; dy = (dy / d) * JOY_MAX; }
-    joyKnob.style.transform = `translate(${dx}px, ${dy}px)`;
-    touchState.left = dx / JOY_MAX < -0.26;
-    touchState.right = dx / JOY_MAX > 0.26;
-    touchState.forward = dy / JOY_MAX < -0.26;
-    touchState.backward = dy / JOY_MAX > 0.26;
-    emitTouch();
-  };
-  joyBase.addEventListener('pointerdown', (e) => {
-    e.preventDefault(); e.stopPropagation();
-    joyId = e.pointerId; joyBase.setPointerCapture?.(e.pointerId);
-    const r = joyBase.getBoundingClientRect();
-    joyCX = r.left + r.width / 2; joyCY = r.top + r.height / 2;
-    updJoy(e.clientX, e.clientY);
-  });
-  joyBase.addEventListener('pointermove', (e) => { if (e.pointerId === joyId) { e.preventDefault(); e.stopPropagation(); updJoy(e.clientX, e.clientY); } });
-  joyBase.addEventListener('pointerup', (e) => { if (e.pointerId === joyId) resetJoy(); });
-  joyBase.addEventListener('pointercancel', (e) => { if (e.pointerId === joyId) resetJoy(); });
-
-  const bindHold = (el, onD, onU) => {
-    if (!el) return;
-    el.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); el.classList.add('pressed'); el.setPointerCapture?.(e.pointerId); onD(); });
-    const up = (e) => { e.preventDefault(); e.stopPropagation(); el.classList.remove('pressed'); onU(); };
-    el.addEventListener('pointerup', up);
-    el.addEventListener('pointercancel', up);
-  };
-  bindHold(rootEl.querySelector('#tbtn-sprint'), () => { touchState.sprint = true; emitTouch(); }, () => { touchState.sprint = false; emitTouch(); });
-  bindHold(rootEl.querySelector('#tbtn-jump'), () => { touchState.jump = true; emitTouch(); }, () => { touchState.jump = false; emitTouch(); });
-  bindHold(rootEl.querySelector('#tbtn-left'), () => { touchState.left = true; emitTouch(); }, () => { touchState.left = false; emitTouch(); });
-  bindHold(rootEl.querySelector('#tbtn-right'), () => { touchState.right = true; emitTouch(); }, () => { touchState.right = false; emitTouch(); });
-  bindHold(rootEl.querySelector('#tbtn-gas'), () => { touchState.forward = true; emitTouch(); }, () => { touchState.forward = false; emitTouch(); });
-  bindHold(rootEl.querySelector('#tbtn-brake'), () => { touchState.backward = true; emitTouch(); }, () => { touchState.backward = false; emitTouch(); });
-  bindHold(rootEl.querySelector('#tbtn-drift'), () => { touchState.handbrake = true; emitTouch(); }, () => { touchState.handbrake = false; emitTouch(); });
-  bindHold(rootEl.querySelector('#tbtn-horn'), () => onHornChange(true), () => onHornChange(false));
-
-  const bindTap = (el, fn) => el?.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); fn(); });
-  bindTap(tbtnEnter, onEnterExit);
-  bindTap(rootEl.querySelector('#tbtn-exit'), onEnterExit);
-  bindTap(tbtnActionFoot, onAction);
+  const isTouchEnabled = () => mobileControls.isEnabled();
 
   let toastTimer = null, flashTimer = null, lastFps = 0, frames = 0, lastMode = initialTimeMode;
   const ARC_LEN = 238;
@@ -423,25 +357,22 @@ export function createHUD(rootEl, callbacks = {}) {
     elStars.forEach((el, i) => el.classList.toggle('active', i < player.state.stars));
     elDistrict.textContent = zone ? `${zone.hi} • ${zone.en}` : 'Auraiya • UP 79';
 
-    touchFootLeft.classList.toggle('hidden', !!activeVehicle);
-    touchFootRight.classList.toggle('hidden', !!activeVehicle);
-    touchDriveLeft.classList.toggle('hidden', !activeVehicle);
-    touchDriveRight.classList.toggle('hidden', !activeVehicle);
-    tbtnEnter.classList.toggle('glow', !!nearbyVehicle);
-    tbtnActionFoot.classList.toggle('hidden', !actionPrompt);
+    mobileControls.update({ activeVehicle, nearbyVehicle, actionPrompt });
 
     // Zero-overlap prompt pill: when mobile touch driving is active, hide driving prompt so Horn/Exit stay clear!
     if (actionPrompt) {
       elPromptKey.textContent = 'E';
       elPromptText.textContent = actionPrompt;
       elPrompt.classList.add('visible');
-    } else if (activeVehicle && !touchEnabled) {
+    } else if (activeVehicle && !isTouchEnabled()) {
       elPromptKey.textContent = 'F';
       elPromptText.textContent = `Exit ${activeVehicle.name} • H Horn • Space Drift`;
       elPrompt.classList.add('visible');
     } else if (nearbyVehicle && !activeVehicle) {
       elPromptKey.textContent = 'F';
-      elPromptText.textContent = `Enter ${nearbyVehicle.name} (${nearbyVehicle.plate})`;
+      elPromptText.textContent = nearbyVehicle.isAI
+        ? `RIDE / HIJACK ${nearbyVehicle.name}`
+        : `ENTER ${nearbyVehicle.name} (${nearbyVehicle.plate})`;
       elPrompt.classList.add('visible');
     } else {
       elPrompt.classList.remove('visible');
@@ -484,7 +415,7 @@ export function createHUD(rootEl, callbacks = {}) {
     setQuality: setQualityUI,
     toggleFullMap: () => fullMap.toggle(),
     isFullMapOpen: () => fullMap.isOpen(),
-    isTouchEnabled: () => touchEnabled,
+    isTouchEnabled,
     getWaypoint: () => fullMap.getWaypoint(),
     clearWaypoint: () => fullMap.clearWaypoint(),
   };
