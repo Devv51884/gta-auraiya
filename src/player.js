@@ -1,51 +1,46 @@
 import * as THREE from 'three';
 import { buildHighPolyCharacter } from './graphics/procedural.js';
 import { createFabricPBR } from './graphics/materials.js';
-import { CHARACTER_FILES, loadCharacterModel } from './characters/characterLoader.js';
+import { CHARACTER_FILES, CHARACTER_OUTFIT_PALETTES, loadCharacterModel } from './characters/characterLoader.js';
 
 /**
- * Third-person high-poly procedural player controller with:
- * - Sculpted organic character (styled hair, full beard, sunglasses, collared polo, denim jeans, striped sneakers)
- * - Procedural woven polo & twill denim PBR textures
- * - WASD movement relative to camera yaw, Shift sprint, Space jump
- * - Smooth articulated walk/sprint procedural animation
- * - Circle-vs-AABB & roundabout collision resolution
+ * Third-person bright articulated player controller:
+ * - Renders vibrant, clearly lit PBR colors (metalness=0, roughness=0.8, sky-blue polo,
+ *   dark denim jeans, white sneakers, beard & sunglasses) — NEVER a black silhouette!
+ * - Full procedural limb animation for Idle, Walk, Run, Jump, Car Driving, Bike Riding,
+ *   and Auto/E-Rickshaw driving (arms/legs swing naturally, seated knees bend, hands reach
+ *   steering wheel/handlebars, faces -Z forward matching every vehicle!).
+ * - Keeps AnimationMixer / FBX upgrade hook ready (opt-in only, avoiding downloading 30MB
+ *   unrigged Player.FBX with missing external .bmp textures on mobile!).
  */
-export function createPlayer(scene, startX = 0, startZ = 32.5) {
+export function createPlayer(scene, startX = 2.4, startZ = 24.5) {
   const group = new THREE.Group();
   group.position.set(startX, 0, startZ);
 
-  // Procedural PBR materials (matching user reference photos: sky-blue polo, dark jeans, white striped sneakers, beard & shades!)
   const poloPBR = createFabricPBR('#2596e8', '#1169ad', 4, 128, false);
   const denimPBR = createFabricPBR('#1f3154', '#0e192e', 4, 128, true);
 
-  const skinMat = new THREE.MeshStandardMaterial({ color: 0xc28050, roughness: 0.62, metalness: 0.04 });
-  const hairMat = new THREE.MeshStandardMaterial({ color: 0x161414, roughness: 0.86, metalness: 0.05 });
+  const skinMat = new THREE.MeshStandardMaterial({ color: 0xc88a55, roughness: 0.78, metalness: 0.0 });
+  const hairMat = new THREE.MeshStandardMaterial({ color: 0x1e1916, roughness: 0.88, metalness: 0.0 });
   const shirtMat = new THREE.MeshStandardMaterial({
     map: poloPBR.map,
     normalMap: poloPBR.normalMap,
-    normalScale: new THREE.Vector2(0.55, 0.55),
-    roughnessMap: poloPBR.roughnessMap,
-    roughness: 0.92,
+    normalScale: new THREE.Vector2(0.45, 0.45),
+    roughness: 0.8,
+    metalness: 0.0,
   });
-  const collarMat = new THREE.MeshStandardMaterial({ color: 0x1b6399, roughness: 0.8 });
+  const collarMat = new THREE.MeshStandardMaterial({ color: 0x1b6399, roughness: 0.8, metalness: 0.0 });
   const jeansMat = new THREE.MeshStandardMaterial({
     map: denimPBR.map,
     normalMap: denimPBR.normalMap,
-    normalScale: new THREE.Vector2(0.75, 0.75),
-    roughnessMap: denimPBR.roughnessMap,
-    roughness: 0.95,
+    normalScale: new THREE.Vector2(0.65, 0.65),
+    roughness: 0.85,
+    metalness: 0.0,
   });
-  const shoeMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.58 });
-  const stripeMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.55 });
-  const watchMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.32, metalness: 0.65 });
-  const shadesMat = new THREE.MeshPhysicalMaterial({
-    color: 0x090d16,
-    roughness: 0.08,
-    metalness: 0.88,
-    clearcoat: 1.0,
-    envMapIntensity: 1.6,
-  });
+  const shoeMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.65, metalness: 0.0 });
+  const stripeMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.6, metalness: 0.0 });
+  const watchMat = new THREE.MeshStandardMaterial({ color: 0x1f2937, roughness: 0.45, metalness: 0.35 });
+  const shadesMat = new THREE.MeshStandardMaterial({ color: 0x16202e, roughness: 0.2, metalness: 0.4 });
 
   const {
     bodyRoot,
@@ -66,24 +61,22 @@ export function createPlayer(scene, startX = 0, startZ = 32.5) {
   });
   group.add(bodyRoot);
 
-  // Subtle ground contact shadow disc
   const shadowDisc = new THREE.Mesh(
-    new THREE.CircleGeometry(0.42, 20),
-    new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.24, depthWrite: false })
+    new THREE.CircleGeometry(0.44, 18),
+    new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.32, depthWrite: false })
   );
   shadowDisc.rotation.x = -Math.PI / 2;
-  shadowDisc.position.y = 0.03;
+  shadowDisc.position.y = 0.025;
   group.add(shadowDisc);
 
   scene.add(group);
 
-  // Controller state
   const state = {
     x: startX,
     y: 0,
     z: startZ,
     vy: 0,
-    yaw: 0, // 0 = facing North (-Z, straight toward Subhash Chowk!)
+    yaw: 0,
     speed: 0,
     radius: 0.48,
     grounded: true,
@@ -101,6 +94,11 @@ export function createPlayer(scene, startX = 0, startZ = 32.5) {
   const GRAVITY = 24;
   const JUMP_VEL = 8.4;
 
+  let fbxAnim = null;
+  let fbxWrapper = null;
+  let attachedVehicle = null;
+  let steerAnim = 0;
+
   function shortestAngleDiff(a, b) {
     let diff = b - a;
     while (diff > Math.PI) diff -= Math.PI * 2;
@@ -108,55 +106,114 @@ export function createPlayer(scene, startX = 0, startZ = 32.5) {
     return diff;
   }
 
-  // Active character visual (starts as procedural fallback, upgrades smoothly to Player.FBX!)
-  let fbxAnim = null;
-  let fbxWrapper = null;
-  let attachedVehicle = null;
-
-  async function hydrateFBX(envMap = null) {
-    try {
-      const loaded = await loadCharacterModel(CHARACTER_FILES.player, { envMap, isPlayer: true });
-      fbxWrapper = loaded.group;
-      fbxAnim = loaded.anim;
-      bodyRoot.visible = false;
-      group.add(fbxWrapper);
-    } catch (err) {
-      console.warn('[player] Player.FBX not loaded, keeping procedural character:', err?.message || err);
+  /**
+   * Articulated procedural poses (forward = -Z so +rx swings limbs forward!)
+   */
+  function applyPose(mode) {
+    state.pose = mode;
+    if (mode === 'car_drive') {
+      leftLegPivot.rotation.set(1.38, 0, -0.08);
+      rightLegPivot.rotation.set(1.38, 0, 0.08);
+      leftArmPivot.rotation.set(1.14, 0, -0.14);
+      rightArmPivot.rotation.set(1.14, 0, 0.14);
+      bodyRoot.rotation.set(-0.06, 0, 0);
+      bodyRoot.position.set(0, -0.26, 0);
+    } else if (mode === 'bike_ride') {
+      leftLegPivot.rotation.set(0.76, 0, -0.28);
+      rightLegPivot.rotation.set(0.76, 0, 0.28);
+      leftArmPivot.rotation.set(1.12, 0, -0.14);
+      rightArmPivot.rotation.set(1.12, 0, 0.14);
+      bodyRoot.rotation.set(-0.24, 0, 0);
+      bodyRoot.position.set(0, -0.22, 0);
+    } else if (mode === 'rickshaw_ride') {
+      leftLegPivot.rotation.set(1.14, 0, -0.12);
+      rightLegPivot.rotation.set(1.14, 0, 0.12);
+      leftArmPivot.rotation.set(1.04, 0, -0.12);
+      rightArmPivot.rotation.set(1.04, 0, 0.12);
+      bodyRoot.rotation.set(-0.04, 0, 0);
+      bodyRoot.position.set(0, -0.22, 0);
+    } else {
+      leftLegPivot.rotation.set(0, 0, 0);
+      rightLegPivot.rotation.set(0, 0, 0);
+      leftArmPivot.rotation.set(0, 0, 0);
+      rightArmPivot.rotation.set(0, 0, 0);
+      bodyRoot.rotation.set(0, 0, 0);
+      bodyRoot.position.set(0, 0, 0);
     }
   }
 
   /**
-   * Attach player onto a bike or inside a car cabin:
-   * - On Bike: rotate 180° (Math.PI) so character faces forward toward handlebars!
-   * - In Car/SUV/Bus: lower seatOffset.y & slightly tuck scale so head NEVER clips roof!
+   * Opt-in FBX/GLB character hydration (disabled by default because the bundled
+   * Player.FBX is 30MB with missing external .bmp textures & no Mixamo rig).
+   */
+  async function hydrateFBX(envMap = null, { force = false } = {}) {
+    if (!force) return false;
+    try {
+      const loaded = await loadCharacterModel(CHARACTER_FILES.player, {
+        envMap,
+        isPlayer: true,
+        palette: CHARACTER_OUTFIT_PALETTES.blue_polo,
+      });
+      fbxWrapper = loaded.group;
+      fbxAnim = loaded.anim;
+      bodyRoot.visible = false;
+      group.add(fbxWrapper);
+      return true;
+    } catch (err) {
+      console.warn('[player] Optional FBX skipped, using animated procedural player:', err?.message || err);
+      return false;
+    }
+  }
+
+  /**
+   * Attach player directly onto vehicle.bodyGroup so turns, pitch & bike leans stay 100% locked!
+   * rotation.y = 0 ensures player faces -Z (straight forward toward steering wheel / handlebars!).
    */
   function attachToVehicle(vehicle) {
+    if (!vehicle) return;
     attachedVehicle = vehicle;
     state.seated = true;
+    state.visible = true;
+    state.speed = 0;
+    state.vy = 0;
     shadowDisc.visible = false;
-    vehicle.group.add(group);
+    const targetParent = vehicle.bodyGroup || vehicle.group;
+    targetParent.add(group);
+    group.rotation.set(0, 0, 0);
+
     if (vehicle.isBike) {
-      group.position.set(0, 0.34, 0.08);
-      group.rotation.set(0.18, Math.PI, 0);
-      group.scale.set(0.95, 0.95, 0.95);
+      group.position.set(0, 0.28, 0.14);
+      group.scale.set(0.94, 0.94, 0.94);
+      applyPose('bike_ride');
+      fbxAnim?.setState('bike');
     } else if (vehicle.isBus) {
-      group.position.set(0.62, 0.95, -3.45);
-      group.rotation.set(0, Math.PI, 0);
+      group.position.set(-0.74, 0.72, -(vehicle.halfLength - 1.55));
       group.scale.set(0.76, 0.72, 0.76);
+      applyPose('car_drive');
+      fbxAnim?.setState('drive');
+    } else if (vehicle.category === 'rickshaw' || vehicle.id?.includes('rickshaw') || vehicle.id?.includes('auto')) {
+      group.position.set(0, 0.34, -0.3);
+      group.scale.set(0.86, 0.84, 0.86);
+      applyPose('rickshaw_ride');
+      fbxAnim?.setState('drive');
     } else {
-      group.position.set(0.36, 0.06, -0.05);
-      group.rotation.set(0, Math.PI, 0);
-      group.scale.set(0.72, 0.66, 0.72);
+      const off = vehicle.seatOffset || { x: -0.38, y: 0.04, z: 0.04 };
+      // Lower slightly so player head sits cleanly inside roof!
+      group.position.set(off.x, off.y - 0.12, off.z);
+      group.scale.set(0.74, 0.66, 0.74);
+      applyPose('car_drive');
+      fbxAnim?.setState('drive');
     }
     group.visible = true;
-    fbxAnim?.setState('drive');
   }
 
   function detachFromVehicle(exitPos) {
     attachedVehicle = null;
     state.seated = false;
+    state.visible = true;
     state.grounded = true;
     scene.add(group);
+    group.visible = true;
     group.scale.set(1, 1, 1);
     group.rotation.set(0, exitPos.yaw, 0);
     shadowDisc.visible = true;
@@ -168,17 +225,23 @@ export function createPlayer(scene, startX = 0, startZ = 32.5) {
     state.speed = 0;
     state.yaw = exitPos.yaw;
     group.position.set(state.x, state.y, state.z);
+    applyPose('idle');
     fbxAnim?.setState('idle');
   }
 
   function update(dt, input, cameraYaw, collision, vehicles = []) {
     if (attachedVehicle || state.seated) {
+      // Subtle steering arm & head sway when driving/riding!
+      const sTarget = attachedVehicle?.state?.steer || 0;
+      steerAnim += (sTarget - steerAnim) * Math.min(1, 10 * dt);
+      leftArmPivot.rotation.z = -0.14 - steerAnim * 0.12;
+      rightArmPivot.rotation.z = 0.14 - steerAnim * 0.12;
+      bodyRoot.rotation.z = steerAnim * (attachedVehicle?.isBike ? 0.08 : 0.03);
       fbxAnim?.update(dt);
       return;
     }
     if (!state.visible) return;
 
-    // Input vector in camera-relative XZ plane
     let moveForward = 0;
     let moveRight = 0;
     if (input.forward) moveForward += 1;
@@ -239,29 +302,29 @@ export function createPlayer(scene, startX = 0, startZ = 32.5) {
     const shadowScale = Math.max(0.55, 1 - (state.y - groundY) * 0.16);
     shadowDisc.scale.set(shadowScale, shadowScale, 1);
 
-    // Update FBX AnimationMixer when loaded (Idle / Walk / Run cross-fading)
     if (fbxAnim) {
       if (state.speed > SPRINT_SPEED * 0.72 && state.grounded) fbxAnim.setState('run');
       else if (state.speed > 0.35 && state.grounded) fbxAnim.setState('walk');
       else fbxAnim.setState('idle');
       fbxAnim.update(dt);
     }
+
     const speedRatio = Math.min(1, state.speed / SPRINT_SPEED);
     if (state.speed > 0.35 && state.grounded) {
       state.walkCycle += dt * (7.5 + speedRatio * 7.2);
-      const swing = Math.sin(state.walkCycle) * (0.45 + speedRatio * 0.45);
+      const swing = Math.sin(state.walkCycle) * (0.48 + speedRatio * 0.45);
       leftLegPivot.rotation.set(swing, 0, 0);
       rightLegPivot.rotation.set(-swing, 0, 0);
       leftArmPivot.rotation.set(-swing * 0.9, 0, 0);
       rightArmPivot.rotation.set(swing * 0.9, 0, 0);
       bodyRoot.position.y = Math.abs(Math.cos(state.walkCycle * 2)) * (0.045 + speedRatio * 0.04);
-      bodyRoot.rotation.x = 0.05 + speedRatio * 0.12;
+      bodyRoot.rotation.set(-(0.04 + speedRatio * 0.12), 0, 0);
     } else if (!state.grounded) {
       leftLegPivot.rotation.set(0.32, 0, 0);
       rightLegPivot.rotation.set(-0.22, 0, 0);
       leftArmPivot.rotation.set(-0.4, 0, 0);
       rightArmPivot.rotation.set(-0.2, 0, 0);
-      bodyRoot.rotation.x = 0.06;
+      bodyRoot.rotation.set(-0.06, 0, 0);
     } else {
       const idle = performance.now() * 0.003;
       leftLegPivot.rotation.x *= 0.82;
@@ -274,6 +337,7 @@ export function createPlayer(scene, startX = 0, startZ = 32.5) {
       rightArmPivot.rotation.z = 0;
       bodyRoot.position.y = Math.sin(idle) * 0.015;
       bodyRoot.rotation.x *= 0.82;
+      bodyRoot.rotation.z = 0;
     }
   }
 
@@ -281,6 +345,7 @@ export function createPlayer(scene, startX = 0, startZ = 32.5) {
     group,
     state,
     update,
+    setPose: applyPose,
     hydrateFBX,
     attachToVehicle,
     detachFromVehicle,

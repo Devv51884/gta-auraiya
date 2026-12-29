@@ -493,124 +493,270 @@ export function buildRoadsAndTerrain(worldGroup, collision, materialLib, maxAnis
     worldGroup.add(new THREE.LineSegments(wg, new THREE.LineBasicMaterial({ color: 0x0f172a })));
   }
 
-  // 8) Authentic Indian City Street Atmosphere along Subhash Chowk – JC Chauraha Rd (z = 38..170)
-  //    Using shared materials & InstancedMesh so it adds almost zero draw calls!
-  const shopWallColors = [0xd9b38c, 0xc97b63, 0xe8d5b5, 0xbfa07a, 0xd8a48f, 0xc9c2b2];
-  const shopMats = shopWallColors.map((col) => new THREE.MeshStandardMaterial({ color: col, roughness: 0.9, metalness: 0.02 }));
+  // 8) Dense Colorful Indian Bazaar Street Atmosphere along Subhash Chowk – JC Chauraha Rd (z = 30..168)
+  //    Multi-story plaster/brick buildings, ALL 10 requested Hindi/English signboards, open warm-lit
+  //    interiors + shutters, and GPU InstancedMesh for Sintex tanks, balconies, railings, windows,
+  //    blue plastic/cloth awnings, curbs, debris, and parked scooters/bikes!
+  const shopWallColors = [0xe8c39e, 0xcf7d60, 0xf0e1c4, 0xbfd4c8, 0xbcd4ea, 0xd8a894, 0xe3d2b0, 0xc9b8a8];
+  const shopMats = shopWallColors.map(
+    (col) => new THREE.MeshStandardMaterial({ color: col, roughness: 0.9, metalness: 0.02 })
+  );
+  const parapetMat = new THREE.MeshStandardMaterial({ color: 0xbda98e, roughness: 0.92, metalness: 0.0 });
   const shutterM = materialLib?.shutterMat || new THREE.MeshStandardMaterial({ color: 0x4b5563, roughness: 0.56, metalness: 0.6 });
-  const awningMats = [
-    new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.8 }),
-    new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.8 }),
-    new THREE.MeshStandardMaterial({ color: 0x0369a1, roughness: 0.8 }),
-    new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.8 }),
-  ];
+  const warmShopIntMat = new THREE.MeshStandardMaterial({
+    color: 0xffedd5,
+    emissive: 0xf59e0b,
+    emissiveIntensity: 0.85,
+    roughness: 0.7,
+  });
+  const winGlowMat = new THREE.MeshStandardMaterial({
+    color: 0x334155,
+    emissive: 0xfde68a,
+    emissiveIntensity: 0.35,
+    roughness: 0.3,
+    metalness: 0.2,
+  });
+  materialLib?.emissiveRegistry?.windows?.push(warmShopIntMat, winGlowMat);
   const stepMat = new THREE.MeshStandardMaterial({ color: 0xc2b8a8, roughness: 0.92 });
-  const signColors = ['#7c2d12', '#1e3a8a', '#065f46', '#991b1b', '#581c87', '#92400e'];
-  const shopNames = [
-    ['जनरल स्टोर', 'SHARMA KIRANA'],
-    ['मोबाइल रिपेयर', 'UP79 MOBILE'],
-    ['मेडिकल हॉल', 'GUPTA MEDICAL'],
-    ['टी स्टॉल & समोसा', 'AURAIYA CHAI'],
-    ['हार्डवेयर & पेंट', 'VERMA PAINTS'],
-    ['ऑटो पार्ट्स', 'BAJAJ SPARES'],
+  const ironMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.62, metalness: 0.55 });
+  const tankMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.45, metalness: 0.12 });
+
+  const awningColors = [0x0284c7, 0x0369a1, 0xb91c1c, 0x15803d, 0xd97706, 0x1d4ed8];
+  const signColors = [
+    '#9d174d', '#b45309', '#1e3a8a', '#7e22ce', '#be123c',
+    '#7c2d12', '#065f46', '#1e293b', '#0f766e', '#92400e',
   ];
+  const shopNames = [
+    ['साड़ी • सूट', 'SAREE & SUIT'],
+    ['मिठाई • नमकीन', 'MITHAI & NAMKEEN'],
+    ['रेडीमेड', 'READYMADE'],
+    ['मैचिंग सेंटर', 'MATCHING CENTER'],
+    ['चूड़ी • कंगन', 'CHUDI & KANGAN'],
+    ['चाय', 'CHAI & SAMOSA'],
+    ['किराना स्टोर', 'KIRANA STORE'],
+    ['ऑटो पार्ट्स', 'AUTO PARTS'],
+    ['मेडिकल', 'MEDICAL STORE'],
+    ['सीमेंट', 'CEMENT & HARDWARE'],
+  ];
+
+  // Shared signboard materials (10 cached canvas textures)
+  const signMaterials = shopNames.map(([hi, en], idx) => {
+    const sTex = createRoadSignTexture(hi, en, signColors[idx], '#fde047', 'औरैया • UP 79');
+    const sMat = new THREE.MeshStandardMaterial({
+      map: sTex,
+      emissive: 0xffffff,
+      emissiveMap: sTex,
+      emissiveIntensity: 0.22,
+      roughness: 0.48,
+    });
+    materialLib?.emissiveRegistry?.signboards?.push(sMat);
+    return sMat;
+  });
 
   const streetGroup = new THREE.Group();
   const crossWireVerts = [];
   const debrisMatrices = [];
   const curbStripMatrices = [];
-  const scooterPositions = [];
+  const tankMatrices = [];
+  const balconyMatrices = [];
+  const railingMatrices = [];
+  const windowMatrices = [];
+  const awningEntries = [];
+  const scooterEntries = [];
 
-  for (let i = 0; i < 6; i++) {
-    const sz = 46 + i * 21;
-    // Skip building fronts right inside IndianOil/Munsif Court entrances? Both sit at |x| >= 30+!
-    // Left (x = -19.5) & Right (x = +19.5) tightly packed Indian shops clearing 18m road + kacchi patri
+  for (let i = 0; i < 9; i++) {
+    const sz = 31 + i * 16.0;
     for (const side of [-1, 1]) {
+      // Leave clear entry gaps for Munsif Court (z=88 left) & IndianOil (z=158 right)
+      if (side === -1 && Math.abs(sz - 88) < 14) continue;
+      if (side === 1 && Math.abs(sz - 158) < 18) continue;
+
       const sx = side * 19.8;
-      // Leave small side-street gap near Munsif Court (z=88) and IndianOil (z=158)
-      if (side === -1 && Math.abs(sz - 88) < 16) continue;
-      if (side === 1 && Math.abs(sz - 158) < 20) continue;
-      const h = 7.4 + ((i + (side > 0 ? 1 : 0)) % 3) * 3.1;
-      const bw = 9.2;
-      const bd = 14.5;
+      const floors = 2 + ((i + (side > 0 ? 1 : 0)) % 3); // 2 to 4 storeys!
+      const h = 5.4 + (floors - 1) * 3.45;
+      const bw = 9.0;
+      const bd = 13.8;
+      const faceX = sx - side * (bw * 0.5 + 0.06);
+      const rotY = side > 0 ? -Math.PI / 2 : Math.PI / 2;
+
       const body = new THREE.Mesh(
         new THREE.BoxGeometry(bw, h, bd),
-        shopMats[(i * 2 + (side > 0 ? 1 : 0)) % shopMats.length]
+        shopMats[(i * 2 + (side > 0 ? 3 : 0)) % shopMats.length]
       );
       body.position.set(sx, h * 0.5, sz);
       body.receiveShadow = true;
       streetGroup.add(body);
       collision.addCenterBox(sx, sz, bw, bd, h, 'Roadside Shop');
 
-      const faceX = sx - side * (bw * 0.5 + 0.08);
+      // Rooftop parapet trim
+      const parapet = new THREE.Mesh(new THREE.BoxGeometry(bw + 0.2, 0.55, bd + 0.2), parapetMat);
+      parapet.position.set(sx, h + 0.275, sz);
+      streetGroup.add(parapet);
+
       // Sidewalk concrete step / chabootra
-      const chabootra = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.32, bd - 0.6), stepMat);
-      chabootra.position.set(sx - side * (bw * 0.5 + 0.9), 0.16, sz);
+      const chabootra = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.3, bd - 0.6), stepMat);
+      chabootra.position.set(sx - side * (bw * 0.5 + 0.75), 0.15, sz);
       streetGroup.add(chabootra);
 
-      // Rolling metal shutter on ground floor
-      const shutter = new THREE.Mesh(new THREE.PlaneGeometry(5.6, 3.0), shutterM);
-      shutter.position.set(faceX, 1.8, sz);
-      shutter.rotation.y = side > 0 ? -Math.PI / 2 : Math.PI / 2;
-      streetGroup.add(shutter);
+      // Ground-floor shop: alternate open warm-lit interior & rolled corrugated shutter!
+      const isOpen = (i + (side > 0 ? 1 : 0)) % 2 === 0;
+      const frontMesh = new THREE.Mesh(new THREE.PlaneGeometry(5.8, 2.85), isOpen ? warmShopIntMat : shutterM);
+      frontMesh.position.set(faceX, 1.72, sz);
+      frontMesh.rotation.y = rotY;
+      streetGroup.add(frontMesh);
+      if (isOpen) {
+        // Rolled half-shutter top strip above open glowing shop!
+        const halfSh = new THREE.Mesh(new THREE.PlaneGeometry(5.8, 0.58), shutterM);
+        halfSh.position.set(faceX - side * 0.03, 2.85, sz);
+        halfSh.rotation.y = rotY;
+        streetGroup.add(halfSh);
+      }
 
-      // Slanted cloth/tin awning
-      const awning = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.12, 8.6), awningMats[(i + (side > 0 ? 2 : 0)) % awningMats.length]);
-      awning.position.set(sx - side * (bw * 0.5 + 1.0), 3.45, sz);
-      awning.rotation.z = side > 0 ? 0.28 : -0.28;
-      streetGroup.add(awning);
-
-      // Bilingual Hindi/English shop signboard
-      const nameIdx = (i + (side > 0 ? 3 : 0)) % shopNames.length;
-      const sTex = createRoadSignTexture(shopNames[nameIdx][0], shopNames[nameIdx][1], signColors[nameIdx], '#fde047', 'औरैया • UP 79');
-      const sMat = new THREE.MeshStandardMaterial({ map: sTex, emissive: 0xffffff, emissiveMap: sTex, emissiveIntensity: 0.16, roughness: 0.5 });
-      materialLib?.emissiveRegistry?.signboards?.push(sMat);
-      const board = new THREE.Mesh(new THREE.PlaneGeometry(7.2, 1.45), sMat);
-      board.position.set(faceX - side * 0.04, 4.5, sz);
-      board.rotation.y = side > 0 ? -Math.PI / 2 : Math.PI / 2;
+      // Vibrant Hindi/English shop signboard (unobstructed zone: y = 3.50..5.00!)
+      const nameIdx = (i + (side > 0 ? 5 : 0)) % shopNames.length;
+      const board = new THREE.Mesh(new THREE.PlaneGeometry(7.8, 1.55), signMaterials[nameIdx]);
+      board.position.set(faceX - side * 0.06, 4.28, sz);
+      board.rotation.y = rotY;
       streetGroup.add(board);
 
-      // Concrete curb segment along road edge
-      dummy.position.set(side * 10.6, 0.12, sz);
+      // Blue plastic / colorful cloth awning (below signboard at y = 3.16!)
+      dummy.position.set(sx - side * (bw * 0.5 + 0.96), 3.16, sz);
+      dummy.rotation.set(0, 0, side > 0 ? 0.28 : -0.28);
+      dummy.scale.set(2.05, 0.09, 8.6);
+      dummy.updateMatrix();
+      awningEntries.push({
+        matrix: dummy.matrix.clone(),
+        color: awningColors[(i + (side > 0 ? 2 : 0)) % awningColors.length],
+      });
+
+      // Upper-floor balconies, airy iron railings, & glowing evening windows (above signboard: y >= 5.4!)
+      for (let f = 1; f < floors; f++) {
+        const fy = 5.45 + (f - 1) * 3.45;
+        // Balcony slab
+        dummy.position.set(sx - side * (bw * 0.5 + 0.56), fy, sz);
+        dummy.rotation.set(0, 0, 0);
+        dummy.scale.set(1.18, 0.16, bd - 2.6);
+        dummy.updateMatrix();
+        balconyMatrices.push(dummy.matrix.clone());
+
+        // Top iron handrail + thinner middle rail (keeps facade airy & bright!)
+        dummy.position.set(sx - side * (bw * 0.5 + 1.08), fy + 0.88, sz);
+        dummy.scale.set(0.08, 0.1, bd - 2.8);
+        dummy.updateMatrix();
+        railingMatrices.push(dummy.matrix.clone());
+        dummy.position.set(sx - side * (bw * 0.5 + 1.08), fy + 0.45, sz);
+        dummy.scale.set(0.06, 0.08, bd - 2.8);
+        dummy.updateMatrix();
+        railingMatrices.push(dummy.matrix.clone());
+
+        // 2 windows per upper floor
+        for (const wzOff of [-3.1, 3.1]) {
+          dummy.position.set(faceX - side * 0.03, fy + 1.55, sz + wzOff);
+          dummy.rotation.set(0, rotY, 0);
+          dummy.scale.set(2.1, 1.45, 1);
+          dummy.updateMatrix();
+          windowMatrices.push(dummy.matrix.clone());
+        }
+      }
+
+      // Rooftop black Sintex water tank(s) (batched!)
+      dummy.position.set(sx - side * 1.6, h + 1.25, sz + (i % 2 === 0 ? -2.8 : 2.8));
       dummy.rotation.set(0, 0, 0);
-      dummy.scale.set(0.55, 0.24, 15.5);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      tankMatrices.push(dummy.matrix.clone());
+      if (i % 2 === 0) {
+        dummy.position.set(sx + side * 1.4, h + 1.25, sz + 2.2);
+        dummy.updateMatrix();
+        tankMatrices.push(dummy.matrix.clone());
+      }
+
+      // Concrete curb segment along road edge
+      dummy.position.set(side * 10.55, 0.12, sz);
+      dummy.rotation.set(0, 0, 0);
+      dummy.scale.set(0.5, 0.24, 15.2);
       dummy.updateMatrix();
       curbStripMatrices.push(dummy.matrix.clone());
 
-      // Parked scooters/bikes near curb
-      if ((i + (side > 0 ? 1 : 0)) % 2 === 0) {
-        scooterPositions.push([side * 12.2, sz + (i % 2 === 0 ? -3.2 : 3.0), side > 0 ? Math.PI * 0.55 : -Math.PI * 0.55]);
+      // Parked scooters/bikes lining curb (clear of NPC sidewalk patrol x=±12.8!)
+      if ((i + (side > 0 ? 1 : 0)) % 2 === 0 || i < 4) {
+        scooterEntries.push({
+          x: side * 11.45,
+          z: sz + (i % 2 === 0 ? -3.4 : 3.2),
+          yaw: side > 0 ? Math.PI * 0.52 : -Math.PI * 0.52,
+          color: [0xe2e8f0, 0xef4444, 0x1d4ed8, 0x1f2937, 0x10b981][i % 5],
+        });
       }
 
-      // Tangled overhead black electric wires crisscrossed between left & right shops/poles!
+      // Tangled overhead black electric wires crisscrossed between left & right shops!
       for (let w = 0; w < 3; w++) {
-        const zOff = (w - 1) * 3.8;
-        const yBase = 6.3 + w * 0.35;
-        const sag = 0.65 + (w % 2) * 0.45;
-        const x1 = -13.5, x2 = 13.5;
+        const zOff = (w - 1) * 4.2;
+        const yBase = 6.2 + w * 0.38;
+        const sag = 0.65 + (w % 2) * 0.48;
+        const x1 = -13.8, x2 = 13.8;
         for (let s = 0; s < 4; s++) {
           const t0 = s / 4, t1 = (s + 1) / 4;
           const y0 = yBase - Math.sin(t0 * Math.PI) * sag;
           const y1 = yBase - Math.sin(t1 * Math.PI) * sag;
           crossWireVerts.push(
-            x1 + (x2 - x1) * t0, y0, sz + zOff + (w === 1 ? 2.4 * t0 : 0),
-            x1 + (x2 - x1) * t1, y1, sz + zOff + (w === 1 ? 2.4 * t1 : 0)
+            x1 + (x2 - x1) * t0, y0, sz + zOff + (w === 1 ? 2.6 * t0 : 0),
+            x1 + (x2 - x1) * t1, y1, sz + zOff + (w === 1 ? 2.6 * t1 : 0)
           );
         }
       }
 
       // Scattered dust/debris clumps near kacchi patri edges
-      for (let d = 0; d < 4; d++) {
-        dummy.position.set(side * (10.2 + (d % 3) * 1.1), 0.08, sz - 6 + d * 4.2);
+      for (let d = 0; d < 3; d++) {
+        dummy.position.set(side * (10.1 + (d % 3) * 0.7), 0.08, sz - 5 + d * 4.8);
         dummy.rotation.set(0, d * 1.4 + i, 0);
-        dummy.scale.set(0.55 + (d % 2) * 0.35, 0.14, 0.42);
+        dummy.scale.set(0.5 + (d % 2) * 0.3, 0.13, 0.4);
         dummy.updateMatrix();
         debrisMatrices.push(dummy.matrix.clone());
       }
     }
   }
 
-  // Batched concrete curb strips (1 draw call)
+  // GPU InstancedMesh: Blue plastic & colorful cloth awnings (1 draw call!)
+  if (awningEntries.length) {
+    const awnMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.72, metalness: 0.05 });
+    const awnInst = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), awnMat, awningEntries.length);
+    const tc = new THREE.Color();
+    awningEntries.forEach((e, idx) => {
+      awnInst.setMatrixAt(idx, e.matrix);
+      awnInst.setColorAt(idx, tc.setHex(e.color));
+    });
+    awnInst.instanceColor.needsUpdate = true;
+    streetGroup.add(awnInst);
+  }
+
+  // GPU InstancedMesh: Balcony slabs & iron railings (2 draw calls!)
+  if (balconyMatrices.length) {
+    const balcInst = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), stepMat, balconyMatrices.length);
+    balconyMatrices.forEach((m, idx) => balcInst.setMatrixAt(idx, m));
+    streetGroup.add(balcInst);
+  }
+  if (railingMatrices.length) {
+    const railInst = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), ironMat, railingMatrices.length);
+    railingMatrices.forEach((m, idx) => railInst.setMatrixAt(idx, m));
+    streetGroup.add(railInst);
+  }
+
+  // GPU InstancedMesh: Upper-floor glowing evening windows (1 draw call!)
+  if (windowMatrices.length) {
+    const winInst = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), winGlowMat, windowMatrices.length);
+    windowMatrices.forEach((m, idx) => winInst.setMatrixAt(idx, m));
+    streetGroup.add(winInst);
+  }
+
+  // GPU InstancedMesh: Rooftop black Sintex water tanks (1 draw call!)
+  if (tankMatrices.length) {
+    const tankGeo = new THREE.CylinderGeometry(0.68, 0.68, 1.4, 12);
+    const tankInst = new THREE.InstancedMesh(tankGeo, tankMat, tankMatrices.length);
+    tankMatrices.forEach((m, idx) => tankInst.setMatrixAt(idx, m));
+    streetGroup.add(tankInst);
+  }
+
+  // GPU InstancedMesh: Concrete curb strips (1 draw call)
   if (curbStripMatrices.length) {
     const curbInst = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), curbMat, curbStripMatrices.length);
     curbStripMatrices.forEach((m, i) => curbInst.setMatrixAt(i, m));
@@ -618,7 +764,7 @@ export function buildRoadsAndTerrain(worldGroup, collision, materialLib, maxAnis
     streetGroup.add(curbInst);
   }
 
-  // Batched edge dust/rubble debris (1 draw call)
+  // GPU InstancedMesh: Edge dust/rubble debris (1 draw call)
   if (debrisMatrices.length) {
     const debInst = new THREE.InstancedMesh(
       new THREE.DodecahedronGeometry(0.6, 0),
@@ -636,25 +782,39 @@ export function buildRoadsAndTerrain(worldGroup, collision, materialLib, maxAnis
     streetGroup.add(new THREE.LineSegments(cwg, new THREE.LineBasicMaterial({ color: 0x0b0f18 })));
   }
 
-  // Simple shared-material parked scooters/bikes lining the Indian market street
-  if (scooterPositions.length) {
-    const sTireMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.85 });
-    const sBodyCols = [0xe2e8f0, 0xef4444, 0x1d4ed8, 0x1f2937];
+  // GPU InstancedMesh: Parked scooters/bikes lining curbs (3 draw calls total!)
+  if (scooterEntries.length) {
+    const scCount = scooterEntries.length;
     const wheelGeo = new THREE.CylinderGeometry(0.26, 0.26, 0.12, 10);
     wheelGeo.rotateZ(Math.PI / 2);
-    scooterPositions.forEach(([sx, sz, srot], idx) => {
-      const sc = new THREE.Group();
-      const sPaint = new THREE.MeshStandardMaterial({ color: sBodyCols[idx % sBodyCols.length], roughness: 0.4, metalness: 0.3 });
-      const wF = new THREE.Mesh(wheelGeo, sTireMat); wF.position.set(0, 0.26, -0.52);
-      const wR = new THREE.Mesh(wheelGeo, sTireMat); wR.position.set(0, 0.26, 0.52);
-      const ch = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.46, 1.05), sPaint); ch.position.set(0, 0.56, 0.08);
-      const hBar = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.08, 0.08), sTireMat); hBar.position.set(0, 1.02, -0.44);
-      const stem = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.52, 0.2), sPaint); stem.position.set(0, 0.78, -0.42);
-      sc.add(wF, wR, ch, stem, hBar);
-      sc.position.set(sx, 0, sz);
-      sc.rotation.y = srot;
-      streetGroup.add(sc);
+    const sTireMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.85 });
+    const sBodyMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.42, metalness: 0.25 });
+
+    const wheelInst = new THREE.InstancedMesh(wheelGeo, sTireMat, scCount * 2);
+    const bodyInst = new THREE.InstancedMesh(new THREE.BoxGeometry(0.42, 0.46, 1.08), sBodyMat, scCount);
+    const barInst = new THREE.InstancedMesh(new THREE.BoxGeometry(0.62, 0.08, 0.08), sTireMat, scCount);
+    const tc = new THREE.Color();
+
+    scooterEntries.forEach((sc, idx) => {
+      const cos = Math.cos(sc.yaw), sin = Math.sin(sc.yaw);
+      const placeLocal = (lx, ly, lz, sx = 1, sy = 1, sz = 1) => {
+        dummy.position.set(sc.x + lx * cos + lz * sin, ly, sc.z - lx * sin + lz * cos);
+        dummy.rotation.set(0, sc.yaw, 0);
+        dummy.scale.set(sx, sy, sz);
+        dummy.updateMatrix();
+      };
+      placeLocal(0, 0.26, -0.52);
+      wheelInst.setMatrixAt(idx * 2, dummy.matrix);
+      placeLocal(0, 0.26, 0.52);
+      wheelInst.setMatrixAt(idx * 2 + 1, dummy.matrix);
+      placeLocal(0, 0.56, 0.06);
+      bodyInst.setMatrixAt(idx, dummy.matrix);
+      bodyInst.setColorAt(idx, tc.setHex(sc.color));
+      placeLocal(0, 0.98, -0.44);
+      barInst.setMatrixAt(idx, dummy.matrix);
     });
+    bodyInst.instanceColor.needsUpdate = true;
+    streetGroup.add(wheelInst, bodyInst, barInst);
   }
 
   worldGroup.add(streetGroup);

@@ -141,8 +141,8 @@ export function createEnvironmentSystem(scene, renderer, isMobileLike = false) {
   }
   scene.add(cloudInst);
 
-  // Physically correct lights (LOW: off for 60fps mobile, MED: 512 PCF, HIGH: 1024 PCFSoft)
-  const hemiLight = new THREE.HemisphereLight(0xd9f0ff, 0xb09468, 1.15);
+  // Physically correct lights + soft front fill so characters NEVER appear as dark silhouettes!
+  const hemiLight = new THREE.HemisphereLight(0xe4f3ff, 0xc2a67a, 1.38);
   scene.add(hemiLight);
 
   const sunLight = new THREE.DirectionalLight(0xfff0cc, 2.45);
@@ -162,9 +162,10 @@ export function createEnvironmentSystem(scene, renderer, isMobileLike = false) {
   scene.add(sunLight);
   scene.add(sunLight.target);
 
-  const fillLight = new THREE.DirectionalLight(0xa5cdfa, 0.55);
-  fillLight.position.set(-45, 30, -48);
+  const fillLight = new THREE.DirectionalLight(0xdcebff, 0.78);
+  fillLight.position.set(-45, 32, 48);
   scene.add(fillLight);
+  scene.add(fillLight.target);
 
   // Visible glowing sun/moon disc safely inside camera.far=150
   const sunDisc = new THREE.Mesh(
@@ -340,19 +341,19 @@ export function createEnvironmentSystem(scene, renderer, isMobileLike = false) {
 
     tmpColA.copy(cNoonSun).lerp(cMorningSun, morningWarm * 0.8).lerp(cGoldenSun, goldenWarm * 0.9);
     sunLight.color.lerpColors(tmpColA, cMoon, nf);
-    sunLight.intensity = THREE.MathUtils.lerp(2.45 - totalWarm * 0.45, 0.98, nf);
-    fillLight.intensity = THREE.MathUtils.lerp(0.55, 0.36, nf);
+    sunLight.intensity = THREE.MathUtils.lerp(2.45 - totalWarm * 0.4, 1.08, nf);
+    fillLight.intensity = THREE.MathUtils.lerp(0.82, 0.62, nf);
 
     tmpColA.copy(cNoonHemiSky).lerp(cGoldenHemiSky, totalWarm * 0.7);
     hemiLight.color.lerpColors(tmpColA, cNightHemiSky, nf);
     hemiLight.groundColor.lerpColors(cDayHemiGnd, cNightHemiGnd, nf);
-    hemiLight.intensity = THREE.MathUtils.lerp(1.15 - totalWarm * 0.14, 0.82, nf);
+    hemiLight.intensity = THREE.MathUtils.lerp(1.38 - totalWarm * 0.12, 1.05, nf);
 
     tmpColA.copy(cDayCloud).lerp(cGoldenCloud, totalWarm * 0.75);
     cloudMat.color.lerpColors(tmpColA, cNightCloud, nf);
     cloudMat.opacity = THREE.MathUtils.lerp(0.86, 0.44, nf);
 
-    renderer.toneMappingExposure = THREE.MathUtils.lerp(1.06 + totalWarm * 0.06, 1.32, nf);
+    renderer.toneMappingExposure = THREE.MathUtils.lerp(1.08 + totalWarm * 0.06, 1.36, nf);
 
     // Normalize sun/moon direction safely inside far=150 (distance ~112m)
     const dirLen = Math.hypot(arcX, arcY, arcZ) || 1;
@@ -376,6 +377,10 @@ export function createEnvironmentSystem(scene, renderer, isMobileLike = false) {
     sunLight.position.set(focusX + arcX, focusY + arcY, focusZ + arcZ);
     sunLight.target.position.set(focusX, focusY, focusZ);
     sunLight.target.updateMatrixWorld();
+
+    fillLight.position.set(focusX - 38, focusY + 26, focusZ + 44);
+    fillLight.target.position.set(focusX, focusY, focusZ);
+    fillLight.target.updateMatrixWorld();
 
     return nf;
   }

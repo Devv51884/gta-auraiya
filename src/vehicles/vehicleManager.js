@@ -7,6 +7,12 @@ import {
   buildTrafficCarModel,
 } from './vehicleFactory.js';
 import { instantiateGLBVehicle, applyEnvMapToGLBVehicle } from './modelLoader.js';
+import { buildLiteNPC, createSeatedDriverMesh } from '../characters/npcManager.js';
+import { CHARACTER_OUTFIT_PALETTES } from '../characters/characterLoader.js';
+
+const AI_DRIVER_OUTFITS = Object.keys(CHARACTER_OUTFIT_PALETTES).filter(
+  (k) => k !== 'yellow_saree' && k !== 'pink_kurti'
+);
 
 /**
  * Unified Drivable Vehicle & AI Traffic Manager (`src/vehicles/vehicleManager.js`).
@@ -113,6 +119,30 @@ export function createVehicleManager(scene, vMats, materialLib, collision, envMa
     v.aiSpeed = v.isAI ? v.baseSpeed : 0;
     v.category = spec.category || (spec.isBus ? 'bus' : spec.isBike || model.isBike ? 'bike' : spec.kind === 'auto' || spec.kind === 'rickshaw' ? 'rickshaw' : 'car');
     v.isGLB = !!spec.glbKey;
+
+    // Attach a visible seated NPC driver inside every moving AI traffic vehicle so none look ghost-driven!
+    if (v.isAI) {
+      const outfit = AI_DRIVER_OUTFITS[vehicles.length % AI_DRIVER_OUTFITS.length];
+      const mode = v.isBike ? 'bike_ride' : v.category === 'rickshaw' ? 'rickshaw_ride' : 'car_drive';
+      const driver = createSeatedDriverMesh(outfit, mode);
+      const targetParent = v.bodyGroup || v.group;
+      if (v.isBike) {
+        driver.position.set(0, 0.28, 0.14);
+        driver.scale.set(0.94, 0.94, 0.94);
+      } else if (v.isBus) {
+        driver.position.set(-0.74, 0.72, -(v.halfLength - 1.55));
+        driver.scale.set(0.76, 0.72, 0.76);
+      } else if (v.category === 'rickshaw') {
+        driver.position.set(0, 0.34, -0.3);
+        driver.scale.set(0.86, 0.84, 0.86);
+      } else {
+        const off = v.seatOffset || { x: -0.38, y: 0.04, z: 0.04 };
+        driver.position.set(off.x, off.y - 0.12, off.z);
+        driver.scale.set(0.74, 0.66, 0.74);
+      }
+      targetParent.add(driver);
+      v.npcDriver = driver;
+    }
 
     vehicles.push(v);
     return v;
@@ -272,37 +302,22 @@ export function createVehicleManager(scene, vMats, materialLib, collision, envMa
   for (const sp of trafficSpecs) spawnVehicle(sp);
 
   /**
-   * Spawn a simple stylized exiting AI driver NPC that walks away when player hijacks a vehicle.
+   * Spawn a bright articulated exiting AI driver NPC that walks away when player hijacks a vehicle.
    */
-  function spawnExitingDriver(x, y, z, yaw) {
-    const npc = new THREE.Group();
-    const shirt = new THREE.MeshStandardMaterial({
-      color: [0xea580c, 0x2563eb, 0x16a34a, 0xd97706][exitingNPCs.length % 4],
-      roughness: 0.8,
-    });
-    const pants = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.88 });
-    const skin = new THREE.MeshStandardMaterial({ color: 0xc28050, roughness: 0.65 });
-
-    const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.22, 0.48, 4, 8), shirt);
-    torso.position.y = 1.15;
-    torso.castShadow = true;
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.18, 10, 8), skin);
-    head.position.y = 1.66;
-    const legL = new THREE.Mesh(new THREE.CapsuleGeometry(0.09, 0.56, 4, 6), pants);
-    legL.position.set(-0.1, 0.44, 0);
-    const legR = legL.clone();
-    legR.position.x = 0.1;
-    npc.add(torso, head, legL, legR);
-    npc.position.set(x, y, z);
-    npc.rotation.y = yaw;
-    scene.add(npc);
+  function spawnExitingDriver(x, y, z, yaw, outfitKey = 'saffron_kurta') {
+    const rig = buildLiteNPC(outfitKey, { isFemale: false });
+    rig.root.position.set(x, y, z);
+    rig.root.rotation.y = yaw;
+    scene.add(rig.root);
 
     exitingNPCs.push({
-      group: npc,
-      legL,
-      legR,
-      vx: Math.cos(yaw) * 2.2,
-      vz: -Math.sin(yaw) * 2.2,
+      group: rig.root,
+      legL: rig.leftLegPivot,
+      legR: rig.rightLegPivot,
+      armL: rig.leftArmPivot,
+      armR: rig.rightArmPivot,
+      vx: -Math.sin(yaw) * 2.2,
+      vz: -Math.cos(yaw) * 2.2,
       life: 9.0,
       phase: 0,
     });
@@ -343,11 +358,15 @@ export function createVehicleManager(scene, vMats, materialLib, collision, envMa
    */
   function hijackOrEnter(v, player) {
     const wasAI = !!v.isAI;
+    if (v.npcDriver) {
+      v.npcDriver.visible = false;
+    }
     if (wasAI) {
       v.isAI = false;
       v.state.speed *= 0.25; // smooth brake on hijack
       const exit = v.getExitPosition(collision);
-      spawnExitingDriver(exit.x, exit.y ?? v.state.y, exit.z, v.state.yaw + Math.PI * 0.5);
+      const outfit = AI_DRIVER_OUTFITS[exitingNPCs.length % AI_DRIVER_OUTFITS.length];
+      spawnExitingDriver(exit.x, exit.y ?? v.state.y, exit.z, v.state.yaw + Math.PI * 0.5, outfit);
     }
     v.state.occupied = true;
     let wantedAdded = 0;
@@ -456,6 +475,8 @@ export function createVehicleManager(scene, vMats, materialLib, collision, envMa
       n.group.position.z += n.vz * dt;
       n.legL.rotation.x = Math.sin(n.phase) * 0.5;
       n.legR.rotation.x = -Math.sin(n.phase) * 0.5;
+      if (n.armL) n.armL.rotation.x = -Math.sin(n.phase) * 0.4;
+      if (n.armR) n.armR.rotation.x = Math.sin(n.phase) * 0.4;
       if (n.life <= 0) {
         scene.remove(n.group);
         exitingNPCs.splice(i, 1);
