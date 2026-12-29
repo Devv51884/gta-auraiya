@@ -2,16 +2,20 @@ import * as THREE from 'three';
 import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js';
 
 /**
- * Day & Night HDRI + Procedural PMREM Sky Environment & Dynamic Physically Correct Lighting.
- * - Checks /hdri/manifest.json and loads /hdri/day.hdr & /hdri/night.hdr with RGBELoader.
- * - Automatically falls back to rich procedural PMREM sky environments (warm Indian sunlit sky
- *   for Day; deep indigo starlight sky for Night) so PBR clearcoat & water reflections never break.
+ * Day & Night HDRI + Automatic 24-Hour Real-Time Cycle & Dynamic Physically Correct Lighting.
+ * - 1 full 24h cycle takes ~6 minutes (360s), starting at warm Golden Afternoon (16.5 = 04:30 PM).
+ * - Phases:
+ *   • Morning (6:00 AM - 10:00 AM): soft warm golden low sun, light mist
+ *   • Noon (10:00 AM - 4:00 PM): bright crisp Indian sky, strong overhead sunlight & clear shadows
+ *   • Golden Hour / Sunset (4:00 PM - 6:45 PM): rich orange-amber sky gradient, long shadows
+ *   • Night (7:00 PM - 5:30 AM): deep starlit indigo sky + moon, automatic fade-in of lights
+ * - Supports Pause, Fast-Forward (24x), and manual Day/Night jump.
+ * - Defaults HIGH shadow resolution to 2048px (MED: 1024px, LOW: 512px).
  */
 export function createEnvironmentSystem(scene, renderer, isMobileLike = false) {
   const pmrem = new THREE.PMREMGenerator(renderer);
   pmrem.compileEquirectangularShader();
 
-  // Build procedural Equirectangular Day & Night sky textures
   function makeProceduralSkyTexture(isNight) {
     const c = document.createElement('canvas');
     c.width = 512;
@@ -20,7 +24,6 @@ export function createEnvironmentSystem(scene, renderer, isMobileLike = false) {
     const g = ctx.createLinearGradient(0, 0, 0, 256);
 
     if (!isNight) {
-      // Warm North-Indian sunlit daytime sky + ochre ground bounce
       g.addColorStop(0.0, '#186bb8');
       g.addColorStop(0.36, '#5cb2e8');
       g.addColorStop(0.50, '#dceef9');
@@ -30,7 +33,6 @@ export function createEnvironmentSystem(scene, renderer, isMobileLike = false) {
       ctx.fillStyle = g;
       ctx.fillRect(0, 0, 512, 256);
 
-      // Glowing golden sun disc for crisp specular reflections on car hoods & Yamuna
       const sunGrad = ctx.createRadialGradient(340, 68, 4, 340, 68, 56);
       sunGrad.addColorStop(0, 'rgba(255, 252, 232, 1.0)');
       sunGrad.addColorStop(0.25, 'rgba(255, 232, 170, 0.85)');
@@ -38,7 +40,6 @@ export function createEnvironmentSystem(scene, renderer, isMobileLike = false) {
       ctx.fillStyle = sunGrad;
       ctx.fillRect(280, 10, 120, 120);
     } else {
-      // Deep indigo UP night sky + moonlit horizon + subtle amber town bounce
       g.addColorStop(0.0, '#050816');
       g.addColorStop(0.32, '#0c1633');
       g.addColorStop(0.49, '#1b2b52');
@@ -48,8 +49,7 @@ export function createEnvironmentSystem(scene, renderer, isMobileLike = false) {
       ctx.fillStyle = g;
       ctx.fillRect(0, 0, 512, 256);
 
-      // Twinkling crisp stars
-      for (let i = 0; i < 240; i++) {
+      for (let i = 0; i < 260; i++) {
         const sx = (i * 197 + 31) % 512;
         const sy = (i * 71 + 13) % 118;
         const a = 0.35 + ((i * 29) % 65) / 100;
@@ -58,7 +58,6 @@ export function createEnvironmentSystem(scene, renderer, isMobileLike = false) {
         ctx.fillRect(sx, sy, r, r);
       }
 
-      // Silvery glowing full moon disc
       const moonGrad = ctx.createRadialGradient(148, 52, 3, 148, 52, 36);
       moonGrad.addColorStop(0, 'rgba(235, 244, 255, 1.0)');
       moonGrad.addColorStop(0.28, 'rgba(180, 210, 255, 0.55)');
@@ -79,7 +78,7 @@ export function createEnvironmentSystem(scene, renderer, isMobileLike = false) {
   let dayEnvRT = pmrem.fromEquirectangular(daySkyTex);
   let nightEnvRT = pmrem.fromEquirectangular(nightSkyTex);
 
-  // Visible sky dome blending smoothly between Day & Night textures
+  // Visible sky dome with smooth Night blend + Morning/Sunset warm horizon tint
   const skyMat = new THREE.ShaderMaterial({
     side: THREE.BackSide,
     depthWrite: false,
@@ -88,6 +87,8 @@ export function createEnvironmentSystem(scene, renderer, isMobileLike = false) {
       uDayMap: { value: daySkyTex },
       uNightMap: { value: nightSkyTex },
       uNightFactor: { value: 0 },
+      uHorizonTint: { value: new THREE.Color(0xff9b4a) },
+      uWarmth: { value: 0 },
     },
     vertexShader: `
       varying vec2 vUv;
@@ -100,19 +101,23 @@ export function createEnvironmentSystem(scene, renderer, isMobileLike = false) {
       uniform sampler2D uDayMap;
       uniform sampler2D uNightMap;
       uniform float uNightFactor;
+      uniform vec3 uHorizonTint;
+      uniform float uWarmth;
       varying vec2 vUv;
       void main() {
         vec3 dayC = texture2D(uDayMap, vUv).rgb;
         vec3 nightC = texture2D(uNightMap, vUv).rgb;
         vec3 col = mix(dayC, nightC, uNightFactor);
+        float band = smoothstep(0.32, 0.52, vUv.y) * smoothstep(0.74, 0.52, vUv.y);
+        col = mix(col, uHorizonTint, band * uWarmth * 0.72);
         gl_FragColor = vec4(col, 1.0);
       }
     `,
   });
-  const skyDome = new THREE.Mesh(new THREE.SphereGeometry(820, 24, 16), skyMat);
+  const skyDome = new THREE.Mesh(new THREE.SphereGeometry(860, 24, 16), skyMat);
   scene.add(skyDome);
 
-  // Soft low-poly daytime clouds (tint softly blue-gray at night)
+  // Soft low-poly clouds
   const cloudMat = new THREE.MeshStandardMaterial({
     color: 0xffffff,
     emissive: 0x101828,
@@ -127,8 +132,8 @@ export function createEnvironmentSystem(scene, renderer, isMobileLike = false) {
   const cdummy = new THREE.Object3D();
   for (let i = 0; i < 28; i++) {
     const ang = (i / 28) * Math.PI * 2;
-    const dist = 340 + ((i * 53) % 210);
-    cdummy.position.set(Math.cos(ang) * dist, 118 + ((i * 19) % 44), Math.sin(ang) * dist);
+    const dist = 360 + ((i * 53) % 210);
+    cdummy.position.set(Math.cos(ang) * dist, 122 + ((i * 19) % 44), Math.sin(ang) * dist);
     cdummy.scale.set(28 + (i % 5) * 6, 8 + (i % 3) * 2.5, 16 + (i % 4) * 4);
     cdummy.rotation.set(0, ang, 0);
     cdummy.updateMatrix();
@@ -136,19 +141,19 @@ export function createEnvironmentSystem(scene, renderer, isMobileLike = false) {
   }
   scene.add(cloudInst);
 
-  // Physically correct lights
+  // Physically correct lights (2048px shadows on HIGH by default!)
   const hemiLight = new THREE.HemisphereLight(0xd9f0ff, 0xb09468, 1.05);
   scene.add(hemiLight);
 
   const sunLight = new THREE.DirectionalLight(0xfff0cc, 2.35);
   sunLight.position.set(68, 92, 54);
   sunLight.castShadow = true;
-  const initShadowRes = isMobileLike ? 1024 : 2048;
+  const initShadowRes = 2048;
   sunLight.shadow.mapSize.width = initShadowRes;
   sunLight.shadow.mapSize.height = initShadowRes;
   sunLight.shadow.camera.near = 10;
-  sunLight.shadow.camera.far = 260;
-  const shadowBound = 105;
+  sunLight.shadow.camera.far = 300;
+  const shadowBound = 115;
   sunLight.shadow.camera.left = -shadowBound;
   sunLight.shadow.camera.right = shadowBound;
   sunLight.shadow.camera.top = shadowBound;
@@ -161,12 +166,17 @@ export function createEnvironmentSystem(scene, renderer, isMobileLike = false) {
   fillLight.position.set(-55, 36, -60);
   scene.add(fillLight);
 
-  // Initialize Day environment
+  // Visible glowing sun/moon disc following the 24-hour arc
+  const sunDisc = new THREE.Mesh(
+    new THREE.SphereGeometry(14, 16, 12),
+    new THREE.MeshBasicMaterial({ color: 0xffe4a0, fog: false })
+  );
+  scene.add(sunDisc);
+
   scene.environment = dayEnvRT.texture;
   scene.background = new THREE.Color(0x90caf2);
-  scene.fog = new THREE.FogExp2(0xdfeadf, 0.0029);
+  scene.fog = new THREE.FogExp2(0xdfeadf, 0.0018);
 
-  // Optional RGBELoader for external /public/hdri/day.hdr & night.hdr (zero 404s via manifest.json)
   const rgbeLoader = new RGBELoader();
   async function loadExternalHDRIs() {
     if (typeof fetch !== 'function') return;
@@ -193,34 +203,95 @@ export function createEnvironmentSystem(scene, renderer, isMobileLike = false) {
         }, undefined, () => {});
       }
     } catch {
-      // Procedural PMREM environments remain active
+      // Keep procedural PMREM sky environments
     }
   }
 
-  // Smooth Day <-> Night interpolation state
-  let targetMode = 'day';
-  let nightFactor = 0;
+  // Automatic 24-hour cycle state: 1 full 24h cycle every 360 seconds (6 min)
+  const CYCLE_DURATION_SEC = 360;
+  let timeHours = 16.5; // Starts at warm Golden Late Afternoon (04:30 PM)!
+  let paused = false;
+  let fastForward = false;
+  let nightFactor = 0.08;
   let lastEnvIsNight = false;
 
-  const dayBg = new THREE.Color(0x90caf2);
-  const nightBg = new THREE.Color(0x0c1630);
-  const dayFog = new THREE.Color(0xdfeadf);
-  const nightFog = new THREE.Color(0x14203d);
-  const daySunCol = new THREE.Color(0xfff0cc);
-  const moonCol = new THREE.Color(0xa6c4fa);
-  const dayHemiSky = new THREE.Color(0xd9f0ff);
-  const nightHemiSky = new THREE.Color(0x4160a6);
-  const dayHemiGnd = new THREE.Color(0xb09468);
-  const nightHemiGnd = new THREE.Color(0x523922);
-  const dayCloudCol = new THREE.Color(0xffffff);
-  const nightCloudCol = new THREE.Color(0x283657);
+  // Color anchors for smooth Morning -> Noon -> Golden Hour -> Night transitions
+  const cNoonBg = new THREE.Color(0x88c4f0);
+  const cGoldenBg = new THREE.Color(0xe58a4e);
+  const cMorningBg = new THREE.Color(0xf0c99a);
+  const cNightBg = new THREE.Color(0x0b142d);
+
+  const cNoonFog = new THREE.Color(0xdde9e1);
+  const cGoldenFog = new THREE.Color(0xe8a87c);
+  const cMorningFog = new THREE.Color(0xf2e3cb);
+  const cNightFog = new THREE.Color(0x13203d);
+
+  const cNoonSun = new THREE.Color(0xfff5dc);
+  const cGoldenSun = new THREE.Color(0xff9b45);
+  const cMorningSun = new THREE.Color(0xffcf86);
+  const cMoon = new THREE.Color(0xa6c4fa);
+
+  const cNoonHemiSky = new THREE.Color(0xd9f0ff);
+  const cGoldenHemiSky = new THREE.Color(0xffbe88);
+  const cNightHemiSky = new THREE.Color(0x3f5da0);
+  const cDayHemiGnd = new THREE.Color(0xb09468);
+  const cNightHemiGnd = new THREE.Color(0x4b3522);
+
+  const cDayCloud = new THREE.Color(0xffffff);
+  const cGoldenCloud = new THREE.Color(0xffbe85);
+  const cNightCloud = new THREE.Color(0x283657);
+
+  function smoothstep(edge0, edge1, x) {
+    const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
+    return t * t * (3 - 2 * t);
+  }
+
+  function computePhase(h) {
+    // Night factor: 1 during 19:00–05:30, fades cleanly during sunrise (5:30–6:45) and sunset (18:00–19:15)
+    let nf = 0;
+    if (h >= 19.25 || h < 5.25) nf = 1;
+    else if (h >= 17.75 && h < 19.25) nf = smoothstep(17.75, 19.25, h);
+    else if (h >= 5.25 && h < 6.75) nf = 1 - smoothstep(5.25, 6.75, h);
+
+    // Morning warmth peak around 7:30 AM (6:00 - 10:00 AM)
+    let morningWarm = 0;
+    if (h >= 5.4 && h <= 10.2) {
+      morningWarm = h < 7.4 ? smoothstep(5.4, 7.4, h) : 1 - smoothstep(7.4, 10.2, h);
+    }
+
+    // Golden Hour / Sunset warmth peak around 5:45 PM (16:00 - 18:45 PM)
+    let goldenWarm = 0;
+    if (h >= 15.8 && h <= 19.0) {
+      goldenWarm = h < 17.6 ? smoothstep(15.8, 17.6, h) : 1 - smoothstep(17.6, 19.0, h);
+    }
+
+    let phaseLabel = 'Day';
+    if (nf > 0.65) phaseLabel = 'Night';
+    else if (goldenWarm > 0.35) phaseLabel = 'Sunset';
+    else if (morningWarm > 0.35) phaseLabel = 'Morning';
+    else phaseLabel = 'Noon';
+
+    return { nf, morningWarm, goldenWarm, phaseLabel };
+  }
 
   function setMode(mode) {
-    targetMode = mode === 'night' ? 'night' : 'day';
+    timeHours = mode === 'night' ? 21.5 : 12.5;
+  }
+
+  function setTimeHours(h) {
+    timeHours = ((h % 24) + 24) % 24;
+  }
+
+  function getFormattedTime() {
+    const h24 = Math.floor(timeHours) % 24;
+    const mins = Math.floor((timeHours - Math.floor(timeHours)) * 60);
+    const ampm = h24 >= 12 ? 'PM' : 'AM';
+    const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
+    return `${String(h12).padStart(2, '0')}:${String(mins).padStart(2, '0')} ${ampm}`;
   }
 
   function applyQuality(quality) {
-    const res = quality === 'HIGH' ? 1024 : 512;
+    const res = quality === 'HIGH' ? 2048 : quality === 'MED' ? 1024 : 512;
     sunLight.castShadow = quality !== 'LOW';
     if (sunLight.shadow.mapSize.width !== res) {
       sunLight.shadow.mapSize.width = res;
@@ -232,54 +303,93 @@ export function createEnvironmentSystem(scene, renderer, isMobileLike = false) {
     }
   }
 
-  function update(dt, focusX, focusZ) {
+  const tmpColA = new THREE.Color();
+
+  function update(dt, focusX, focusZ, focusY = 0) {
     cloudInst.rotation.y += dt * 0.004;
 
-    const target = targetMode === 'night' ? 1 : 0;
-    const speed = 1.6;
-    if (Math.abs(target - nightFactor) > 0.001) {
-      nightFactor += Math.sign(target - nightFactor) * Math.min(Math.abs(target - nightFactor), speed * dt);
-    } else {
-      nightFactor = target;
+    if (!paused) {
+      const rate = (24 / CYCLE_DURATION_SEC) * (fastForward ? 24 : 1);
+      timeHours = (timeHours + dt * rate) % 24;
     }
 
-    skyMat.uniforms.uNightFactor.value = nightFactor;
-    scene.background.lerpColors(dayBg, nightBg, nightFactor);
-    scene.fog.color.lerpColors(dayFog, nightFog, nightFactor);
-    scene.fog.density = THREE.MathUtils.lerp(0.00145, 0.00235, nightFactor);
+    const { nf, morningWarm, goldenWarm, phaseLabel } = computePhase(timeHours);
+    nightFactor = nf;
+    const totalWarm = Math.max(morningWarm, goldenWarm);
 
-    sunLight.color.lerpColors(daySunCol, moonCol, nightFactor);
-    sunLight.intensity = THREE.MathUtils.lerp(2.35, 0.96, nightFactor);
-    fillLight.intensity = THREE.MathUtils.lerp(0.5, 0.36, nightFactor);
-    hemiLight.color.lerpColors(dayHemiSky, nightHemiSky, nightFactor);
-    hemiLight.groundColor.lerpColors(dayHemiGnd, nightHemiGnd, nightFactor);
-    hemiLight.intensity = THREE.MathUtils.lerp(1.05, 0.78, nightFactor);
+    skyMat.uniforms.uNightFactor.value = nf;
+    skyMat.uniforms.uWarmth.value = totalWarm;
+    skyMat.uniforms.uHorizonTint.value.copy(goldenWarm >= morningWarm ? cGoldenBg : cMorningBg);
 
-    cloudMat.color.lerpColors(dayCloudCol, nightCloudCol, nightFactor);
-    cloudMat.opacity = THREE.MathUtils.lerp(0.86, 0.44, nightFactor);
+    // Background sky color
+    tmpColA.copy(cNoonBg).lerp(cMorningBg, morningWarm * 0.65).lerp(cGoldenBg, goldenWarm * 0.85);
+    scene.background.lerpColors(tmpColA, cNightBg, nf);
 
-    renderer.toneMappingExposure = THREE.MathUtils.lerp(1.08, 1.3, nightFactor);
+    // Fog color & density (subtle mist in morning, amber haze at sunset, clean at noon)
+    tmpColA.copy(cNoonFog).lerp(cMorningFog, morningWarm * 0.72).lerp(cGoldenFog, goldenWarm * 0.85);
+    scene.fog.color.lerpColors(tmpColA, cNightFog, nf);
+    scene.fog.density = THREE.MathUtils.lerp(0.00138 + morningWarm * 0.00055, 0.00225, nf);
 
-    // Swap PMREM environment smoothly at midpoint
-    const isNowNight = nightFactor >= 0.5;
+    // Sun & Moon arc across sky
+    const sunAngle = ((timeHours - 6) / 12) * Math.PI; // 0 at 6am, PI/2 at noon, PI at 6pm
+    const isDayArc = timeHours >= 5.5 && timeHours <= 18.8;
+    const arcElev = isDayArc
+      ? Math.max(0.16, Math.sin(Math.max(0.05, Math.min(Math.PI - 0.05, sunAngle))))
+      : 0.72;
+    const arcX = isDayArc ? Math.cos(sunAngle) * 95 : -52;
+    const arcY = arcElev * 98;
+    const arcZ = isDayArc ? 44 : -38;
+
+    tmpColA.copy(cNoonSun).lerp(cMorningSun, morningWarm * 0.8).lerp(cGoldenSun, goldenWarm * 0.9);
+    sunLight.color.lerpColors(tmpColA, cMoon, nf);
+    sunLight.intensity = THREE.MathUtils.lerp(2.4 - totalWarm * 0.5, 0.96, nf);
+    fillLight.intensity = THREE.MathUtils.lerp(0.52, 0.36, nf);
+
+    tmpColA.copy(cNoonHemiSky).lerp(cGoldenHemiSky, totalWarm * 0.7);
+    hemiLight.color.lerpColors(tmpColA, cNightHemiSky, nf);
+    hemiLight.groundColor.lerpColors(cDayHemiGnd, cNightHemiGnd, nf);
+    hemiLight.intensity = THREE.MathUtils.lerp(1.06 - totalWarm * 0.14, 0.82, nf);
+
+    tmpColA.copy(cDayCloud).lerp(cGoldenCloud, totalWarm * 0.75);
+    cloudMat.color.lerpColors(tmpColA, cNightCloud, nf);
+    cloudMat.opacity = THREE.MathUtils.lerp(0.86, 0.44, nf);
+
+    renderer.toneMappingExposure = THREE.MathUtils.lerp(1.06 + totalWarm * 0.06, 1.32, nf);
+
+    // Move visible sun/moon disc
+    sunDisc.position.set(focusX + arcX * 5.2, arcY * 3.8 + 40, focusZ + arcZ * 5.2);
+    sunDisc.material.color.lerpColors(
+      goldenWarm > 0.3 ? cGoldenSun : morningWarm > 0.3 ? cMorningSun : new THREE.Color(0xfff3c4),
+      new THREE.Color(0xdbeafe),
+      nf
+    );
+
+    const isNowNight = nf >= 0.5;
     if (isNowNight !== lastEnvIsNight) {
       lastEnvIsNight = isNowNight;
       scene.environment = isNowNight ? nightEnvRT.texture : dayEnvRT.texture;
     }
 
-    // Keep shadow frustum centered on player/vehicle
-    sunLight.position.set(focusX + THREE.MathUtils.lerp(62, -48, nightFactor), 88, focusZ + THREE.MathUtils.lerp(50, -40, nightFactor));
-    sunLight.target.position.set(focusX, 0, focusZ);
+    sunLight.position.set(focusX + arcX, focusY + arcY, focusZ + arcZ);
+    sunLight.target.position.set(focusX, focusY, focusZ);
     sunLight.target.updateMatrixWorld();
 
-    return nightFactor;
+    return nf;
   }
 
   return {
     sunLight,
     setMode,
-    getMode: () => targetMode,
+    getMode: () => (nightFactor >= 0.5 ? 'night' : 'day'),
     getNightFactor: () => nightFactor,
+    getTimeHours: () => timeHours,
+    setTimeHours,
+    getFormattedTime,
+    getPhaseLabel: () => computePhase(timeHours).phaseLabel,
+    togglePause: () => { paused = !paused; return paused; },
+    isPaused: () => paused,
+    toggleFastForward: () => { fastForward = !fastForward; return fastForward; },
+    isFastForward: () => fastForward,
     getActiveEnvMap: () => scene.environment,
     applyQuality,
     loadExternalHDRIs,

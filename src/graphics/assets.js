@@ -104,8 +104,8 @@ export function createAssetPipeline(scene) {
     }
 
     for (const v of vehicles || []) {
-      const file = v.isBus ? 'bus.glb' : v.id === 'rickshaw' ? 'erickshaw.glb' : 'suv.glb';
-      const targetH = v.isBus ? 3.2 : v.id === 'suv' ? 2.05 : 2.08;
+      const file = v.isBus ? 'bus.glb' : v.id === 'auto' ? 'auto.glb' : v.id === 'rickshaw' ? 'erickshaw.glb' : 'suv.glb';
+      const targetH = v.isBus ? 3.2 : v.id === 'suv' || v.id === 'police_suv' ? 2.08 : 2.04;
       const loaded = await loadModel(file, { targetHeight: targetH, envMap, envMapIntensity: 1.4 });
       if (loaded && v.group) {
         v.group.clear();

@@ -27,7 +27,7 @@ import { createHUD } from './ui/hud.js';
 
 const isMobileLike =
   'ontouchstart' in window || navigator.maxTouchPoints > 0 || window.innerWidth <= 900;
-let currentQuality = isMobileLike ? 'MED' : 'HIGH';
+let currentQuality = 'HIGH';
 
 // 1) WebGL2 Renderer with ACESFilmicToneMapping
 const container = document.getElementById('game-container');
@@ -48,7 +48,7 @@ container.appendChild(renderer.domElement);
 
 // 2) Scene & Camera (expanded far clip for 1000m x 1000m Auraiya map!)
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.25, 1150);
+const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.25, 1180);
 let camYaw = 0;
 let camPitch = 0.26;
 const camTargetPos = new THREE.Vector3(0, 1.8, 32.5);
@@ -60,16 +60,16 @@ let userOrbitCooldown = 0;
 const materialLib = createMaterialLibrary(renderer);
 const env = createEnvironmentSystem(scene, renderer, isMobileLike);
 const collision = new CollisionWorld();
-const culler = createChunkCuller(265);
+const culler = createChunkCuller(280);
 const worldGroup = new THREE.Group();
 scene.add(worldGroup);
 
-// 4) Build 1000m x 1000m Synced World (Roads -> Landmarks -> Mohallas)
+// 4) Build 1000m x 1000m Synced World (Roads + 3 NH-19 Flyovers -> Landmarks -> 8-Archetype Mohallas)
 const roadsRes = buildRoadsAndTerrain(worldGroup, collision, materialLib, materialLib.maxAniso);
 const lmRes = buildLandmarks(worldGroup, collision, culler, materialLib, materialLib.maxAniso);
 buildMohallas(worldGroup, collision, culler, materialLib, materialLib.maxAniso);
 
-// 5) Player & Shared PBR Vehicle Fleet (SUV, Toto, UP Roadways Bus, 2 School Buses, UP-112 Police SUV!)
+// 5) Player & Sculpted PBR Vehicle Fleet (7 drivable vehicles incl. Auto-Rickshaw!)
 const player = createPlayer(scene, 0, 28);
 const vMats = createSharedVehicleMaterials(materialLib);
 const audio = createVehicleAudio();
@@ -79,37 +79,43 @@ const vehicles = [
     id: 'suv', name: 'White SUV', plate: 'UP 79 AQ 4201', minimapColor: '#ffffff',
     model: buildSUVModel({ color: 0xf8fafc, plate: 'UP 79 AQ 4201', mats: vMats, materialLib }),
     maxSpeed: 34, reverseSpeed: 12, accel: 19, brakeDecel: 28, steerRate: 2.35,
-    startX: 5.5, startZ: 22, startYaw: 0.05,
+    startX: 5.5, startZ: 24, startYaw: 0.04,
   }),
   createDrivableVehicle(scene, {
-    id: 'rickshaw', name: 'E-Rickshaw', plate: 'UP 79 ER 0786', isCommercial: true, minimapColor: '#a3e635',
-    model: buildRickshawModel({ plate: 'UP 79 ER 0786', mats: vMats }),
+    id: 'rickshaw', name: 'E-Rickshaw', plate: 'UP 79 ER 0786', isCommercial: true, minimapColor: '#38bdf8',
+    model: buildRickshawModel({ isAuto: false, plate: 'UP 79 ER 0786', mats: vMats }),
     maxSpeed: 19, reverseSpeed: 7, accel: 13.5, brakeDecel: 21, steerRate: 3.0,
-    startX: -5.5, startZ: 22, startYaw: -0.08,
+    startX: -5.5, startZ: 24, startYaw: -0.06,
+  }),
+  createDrivableVehicle(scene, {
+    id: 'auto', name: 'Auto-Rickshaw', plate: 'UP 79 AT 2140', isCommercial: true, minimapColor: '#a3e635',
+    model: buildRickshawModel({ isAuto: true, plate: 'UP 79 AT 2140', mats: vMats }),
+    maxSpeed: 23, reverseSpeed: 8, accel: 15.5, brakeDecel: 22, steerRate: 3.15,
+    startX: 5.5, startZ: 33, startYaw: 0.06,
   }),
   createDrivableVehicle(scene, {
     id: 'roadways_bus', name: 'UP Roadways Bus', plate: 'UP 79 T 4412', isBus: true, isCommercial: true, minimapColor: '#f59e0b',
-    model: buildBusModel({ primaryColor: 0xfacc15, accentColor: 0x1e3a8a, labelText: 'औरैया • कानपुर • UP ROADWAYS', plate: 'UP 79 T 4412', mats: vMats }),
+    model: buildBusModel({ primaryColor: 0xfacc15, accentColor: 0x1e3a8a, labelText: 'औरैया - कानपुर - इटावा', plate: 'UP 79 T 4412', mats: vMats }),
     maxSpeed: 24, reverseSpeed: 8, accel: 9.5, brakeDecel: 18, steerRate: 1.55,
-    startX: -162, startZ: 158, startYaw: Math.PI / 2,
+    startX: -162, startZ: 134, startYaw: Math.PI / 2,
   }),
   createDrivableVehicle(scene, {
     id: 'school_bus_suditi', name: 'Suditi School Bus', plate: 'UP 79 S 1001', isBus: true, isCommercial: true, minimapColor: '#fde047',
     model: buildBusModel({ primaryColor: 0xfbbf24, accentColor: 0x111827, labelText: 'SUDITI GLOBAL ACADEMY', plate: 'UP 79 S 1001', mats: vMats }),
     maxSpeed: 22, reverseSpeed: 7, accel: 9.2, brakeDecel: 17, steerRate: 1.55,
-    startX: -272, startZ: -206, startYaw: Math.PI / 2,
+    startX: -140, startZ: -392, startYaw: Math.PI / 2,
   }),
   createDrivableVehicle(scene, {
     id: 'school_bus_jaypee', name: 'Jaypee School Bus', plate: 'UP 79 S 2002', isBus: true, isCommercial: true, minimapColor: '#fde047',
     model: buildBusModel({ primaryColor: 0xfbbf24, accentColor: 0x1e3a8a, labelText: 'JAYPEE INTERNATIONAL', plate: 'UP 79 S 2002', mats: vMats }),
     maxSpeed: 22, reverseSpeed: 7, accel: 9.2, brakeDecel: 17, steerRate: 1.55,
-    startX: -312, startZ: -348, startYaw: Math.PI / 2,
+    startX: -315, startZ: -392, startYaw: Math.PI / 2,
   }),
   createDrivableVehicle(scene, {
     id: 'police_suv', name: 'UP-112 Police SUV', plate: 'UP 79 G 0112', isPolice: true, minimapColor: '#3b82f6',
     model: buildSUVModel({ color: 0xf8fafc, isPolice: true, plate: 'UP 79 G 0112', mats: vMats, materialLib }),
     maxSpeed: 37, reverseSpeed: 13, accel: 22, brakeDecel: 30, steerRate: 2.5,
-    startX: 162, startZ: 158, startYaw: 0,
+    startX: 162, startZ: 136, startYaw: 0,
   }),
 ];
 
@@ -171,15 +177,26 @@ function toggleDayNight() {
   const next = env.getMode() === 'day' ? 'night' : 'day';
   env.setMode(next);
   hud.setTimeMode(next);
-  hud.showToast(next === 'night' ? '🌙 Night Mode • Bloom & Headlights ON' : '☀️ Day Mode • Auraiya Sunlight', 2200);
+  hud.showToast(next === 'night' ? '🌙 Night (9:30 PM) • Bloom & Headlights ON' : '☀️ Noon (12:30 PM) • Auraiya Sunlight', 2200);
   return next;
 }
 
 const hud = createHUD(hudRoot, {
   initialQuality: currentQuality,
   initialTimeMode: env.getMode(),
+  initialClockText: env.getFormattedTime(),
   onToggleMute: () => audio.toggleMute(),
   onToggleDayNight: toggleDayNight,
+  onTogglePauseClock: () => {
+    const p = env.togglePause();
+    hud.showToast(p ? '⏸ Time Cycle Paused' : '▶ Time Cycle Resumed', 1500);
+    return p;
+  },
+  onToggleFastForward: () => {
+    const ff = env.toggleFastForward();
+    hud.showToast(ff ? '⏩ Time Fast-Forward (24×)' : '▶ Normal Time Speed (6m/day)', 1600);
+    return ff;
+  },
   onChangeQuality: (q) => { applyQuality(q); hud.showToast(`Graphics Quality: ${q}`, 1500); },
   onEnterExit: () => { audio.unlock(); handleEnterExit(); },
   onAction: () => { audio.unlock(); handleInteract(); },
@@ -188,7 +205,7 @@ const hud = createHUD(hudRoot, {
     keyInput.horn = down;
     if (activeVehicle) {
       if (down) {
-        audio.startHorn(activeVehicle.isBus ? 'suv' : activeVehicle.id);
+        audio.startHorn(activeVehicle.isBus ? 'suv' : activeVehicle.id === 'auto' ? 'rickshaw' : activeVehicle.id);
         hud.showToast(activeVehicle.isBus ? '📯 HONNNK! (Air Horn)' : '📯 Horn!', 900);
       } else audio.stopHorn();
     }
@@ -347,7 +364,7 @@ function updateCamera(dt) {
       camYaw += diff * Math.min(1, 3.6 * dt);
     }
     const isBus = activeVehicle.isBus;
-    const isToto = activeVehicle.id === 'rickshaw';
+    const isToto = activeVehicle.id === 'rickshaw' || activeVehicle.id === 'auto';
     const baseDist = (isBus ? 16.8 : isToto ? 10.8 : 11.6) + extraZoom;
     const speedZoom = Math.min(3.5, Math.abs(activeVehicle.state.speed) * 0.08);
     const dist = baseDist + speedZoom;
@@ -384,10 +401,14 @@ window.__GTA_AURAIYA__ = {
   getState: () => ({
     onFoot: !activeVehicle,
     vehicle: activeVehicle ? activeVehicle.id : null,
-    playerPos: { x: +player.state.x.toFixed(1), z: +player.state.z.toFixed(1) },
+    playerPos: { x: +player.state.x.toFixed(1), y: +player.state.y.toFixed(2), z: +player.state.z.toFixed(1) },
     zone: getZoneAt(activeVehicle ? activeVehicle.state.x : player.state.x, activeVehicle ? activeVehicle.state.z : player.state.z),
     quality: currentQuality,
     timeOfDay: env.getMode(),
+    timeText: env.getFormattedTime(),
+    phase: env.getPhaseLabel(),
+    flyoverCount: 3,
+    vehicleCount: vehicles.length,
     drawCalls: renderer.info.render.calls,
   }),
 };
@@ -406,6 +427,7 @@ function animate(now) {
   if (activeVehicle) {
     activeVehicle.update(dt, input, true, collision, vehicles, particles, { onDispenserCrash: handleDispenserCrash, onImpact: handleImpact });
     player.state.x = activeVehicle.state.x;
+    player.state.y = activeVehicle.state.y;
     player.state.z = activeVehicle.state.z;
     player.state.yaw = activeVehicle.state.yaw;
     nearbyVehicle = null;
@@ -419,6 +441,7 @@ function animate(now) {
   traffic.update(dt, player, activeVehicle, vehicles, handleImpact);
 
   const fx = activeVehicle ? activeVehicle.state.x : player.state.x;
+  const fy = activeVehicle ? activeVehicle.state.y : player.state.y;
   const fz = activeVehicle ? activeVehicle.state.z : player.state.z;
 
   // Interactive Gameplay Hooks:
@@ -470,9 +493,9 @@ function animate(now) {
     }
   }
 
-  // Distance culling (~265m chunks), HDRI Day/Night, Bloom, Volumetrics, Particles, Reflections
+  // Distance culling (~280m chunks), Auto 24h Day/Night Cycle, Bloom, Volumetrics, Particles, Reflections
   culler.update(fx, fz, currentQuality);
-  const nf = env.update(dt, fx, fz);
+  const nf = env.update(dt, fx, fz, fy);
   materialLib.setNightFactor(nf);
   postfx.setNightFactor(nf);
   volumetrics.setNightFactor(nf);
@@ -490,8 +513,10 @@ function animate(now) {
     trafficDots: traffic.getMinimapDots(),
     zone: getZoneAt(fx, fz),
     timeMode: env.getMode(),
+    timeText: env.getFormattedTime(),
+    phaseLabel: env.getPhaseLabel(),
   });
 }
 
-hud.showToast('Welcome to GTA Auraiya (1000m Map) — Tap MAP for GPS!', 3500);
+hud.showToast('Welcome to GTA Auraiya • HIGH Graphics & 3 NH-19 Flyovers!', 3600);
 requestAnimationFrame(animate);

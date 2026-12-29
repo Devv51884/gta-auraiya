@@ -1,4 +1,4 @@
-import { WORLD_SIZE, ROADS, WATER_BODIES, LANDMARKS, MOHALLAS, getAllWaypoints } from '../data/auraiyaLocations.js';
+import { WORLD_SIZE, ROADS, WATER_BODIES, LANDMARKS, MOHALLAS, FLYOVERS, CANAL_BRIDGES, getAllWaypoints } from '../data/auraiyaLocations.js';
 
 /**
  * Full-Screen Interactive Auraiya Map (100% synced to auraiyaLocations.js):
@@ -165,6 +165,28 @@ export function createFullMap(overlayEl, { onSetWaypoint = () => {} } = {}) {
         ctx.lineWidth = Math.max(1, 1.5 * zoom);
         ctx.beginPath(); ctx.moveTo(a.sx, a.sy); ctx.lineTo(b.sx, b.sy); ctx.stroke();
       }
+    }
+
+    // Highlight 3 Nehar canal bridges
+    for (const br of CANAL_BRIDGES) {
+      const p0 = worldToScreen(br.x, br.z - br.l * 0.5);
+      const p1 = worldToScreen(br.x, br.z + br.l * 0.5);
+      ctx.strokeStyle = '#94a3b8';
+      ctx.lineWidth = Math.max(4, br.w * zoom);
+      ctx.beginPath(); ctx.moveTo(p0.sx, p0.sy); ctx.lineTo(p1.sx, p1.sy); ctx.stroke();
+    }
+
+    // Highlight MANDATORY 3 Elevated NH-19 Flyovers (Jalaun, Khanpur, Dayalpur)
+    for (const f of FLYOVERS) {
+      const halfTot = f.flatLen * 0.5 + f.rampLen;
+      const p0 = worldToScreen(f.x - halfTot, f.z);
+      const p1 = worldToScreen(f.x + halfTot, f.z);
+      ctx.strokeStyle = '#f59e0b';
+      ctx.lineWidth = Math.max(6, (f.w + 2) * zoom);
+      ctx.beginPath(); ctx.moveTo(p0.sx, p0.sy); ctx.lineTo(p1.sx, p1.sy); ctx.stroke();
+      ctx.strokeStyle = '#0f172a';
+      ctx.lineWidth = Math.max(3, (f.w - 4) * zoom);
+      ctx.beginPath(); ctx.moveTo(p0.sx, p0.sy); ctx.lineTo(p1.sx, p1.sy); ctx.stroke();
     }
 
     // Glowing GPS route line if waypoint set!

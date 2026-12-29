@@ -115,7 +115,7 @@ export function createVolumetricsSystem(scene) {
    * Attach volumetric headlight beam(s) directly to a vehicle group
    */
   function attachVehicleHeadlights(vehicleGroup, vehicleId) {
-    const isToto = vehicleId === 'rickshaw';
+    const isToto = vehicleId === 'rickshaw' || vehicleId === 'auto';
     const mat = makeConeMaterial(isToto ? 0xfff3c4 : 0xeef6ff, 0.0, 1.9);
     mat.userData.dayInt = 0.0;
     mat.userData.nightInt = isToto ? 0.32 : 0.38;

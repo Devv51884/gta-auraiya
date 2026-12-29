@@ -144,8 +144,8 @@ export function createPlayer(scene, startX = 0, startZ = 32.5) {
       state.z += -Math.cos(state.yaw) * state.speed * dt;
     }
 
-    // Jump & Gravity (supports Nehar Pul bridge & Numaish Maidan stunt ramps!)
-    const groundY = collision.getGroundHeight(state.x, state.z);
+    // Jump & Gravity (supports dual-level NH-19 Flyovers, Nehar Pul & Numaish stunt ramps!)
+    const groundY = collision.getGroundHeight(state.x, state.z, state.y);
     if (input.jump && state.grounded) {
       state.vy = JUMP_VEL;
       state.grounded = false;
@@ -163,7 +163,7 @@ export function createPlayer(scene, startX = 0, startZ = 32.5) {
     state.x = res.x;
     state.z = res.z;
 
-    const vRes = collision.resolveAgainstVehicles(state.x, state.z, state.radius, vehicles);
+    const vRes = collision.resolveAgainstVehicles(state.x, state.z, state.radius, vehicles, null, state.y);
     state.x = vRes.x;
     state.z = vRes.z;
 

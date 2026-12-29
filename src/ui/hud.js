@@ -1,9 +1,9 @@
-import { ROADS, WATER_BODIES, LANDMARKS, MOHALLAS } from '../data/auraiyaLocations.js';
+import { ROADS, WATER_BODIES, LANDMARKS, MOHALLAS, FLYOVERS } from '../data/auraiyaLocations.js';
 import { createFullMap } from './fullMap.js';
 
 /**
  * Modular GTA-Style HUD (100% synced to auraiyaLocations.js):
- * - Top-left: Brand, Controls hint, FPS, Day/Night toggle, Graphics Quality (LOW/MED/HIGH), SFX, TOUCH
+ * - Top-left: Brand, Controls hint, FPS, 24h Clock + Pause/Fast-Forward, Day/Night jump, Graphics Quality (LOW/MED/HIGH), SFX, TOUCH
  * - Top-right: Health, Cash (₹), 5 Wanted Stars, Bilingual Zone Banner, GPS Waypoint Distance pill
  * - Bottom-left: Fully clickable/touchable Minimap + "MAP" button (touchend + click, high z-index)
  * - Bottom-right: Radial SVG Speedometer when driving
@@ -11,10 +11,13 @@ import { createFullMap } from './fullMap.js';
  */
 export function createHUD(rootEl, callbacks = {}) {
   const {
-    initialQuality = 'MED',
+    initialQuality = 'HIGH',
     initialTimeMode = 'day',
+    initialClockText = '04:30 PM',
     onToggleMute = () => false,
     onToggleDayNight = () => 'day',
+    onTogglePauseClock = () => false,
+    onToggleFastForward = () => false,
     onChangeQuality = () => {},
     onEnterExit = () => {},
     onAction = () => {}, // E: Darshan / Bail
@@ -53,6 +56,9 @@ export function createHUD(rootEl, callbacks = {}) {
 
       <div class="hud-fps-pill">
         <span id="hud-fps">60 FPS</span>
+        <span class="hud-clock-badge" id="hud-clock">${initialClockText}</span>
+        <button type="button" class="hud-sound-btn hud-clock-btn" id="hud-clock-pause" title="Pause / Resume 24h Cycle">⏸</button>
+        <button type="button" class="hud-sound-btn hud-clock-btn" id="hud-clock-ff" title="Fast-Forward Time">⏩</button>
         <button type="button" class="hud-sound-btn hud-time-btn ${initialTimeMode === 'night' ? 'night' : ''}" id="hud-time-btn">${initialTimeMode === 'night' ? '🌙 NIGHT' : '☀️ DAY'}</button>
         <div class="hud-quality-group" id="hud-quality-group" role="group" aria-label="Graphics Quality">
           <button type="button" class="hud-q-btn ${initialQuality === 'LOW' ? 'active' : ''}" data-q="LOW">LOW</button>
@@ -196,6 +202,9 @@ export function createHUD(rootEl, callbacks = {}) {
   const elGearVal = rootEl.querySelector('#hud-gear-val');
   const elDriftBadge = rootEl.querySelector('#hud-drift-badge');
   const elFps = rootEl.querySelector('#hud-fps');
+  const elClock = rootEl.querySelector('#hud-clock');
+  const elClockPause = rootEl.querySelector('#hud-clock-pause');
+  const elClockFF = rootEl.querySelector('#hud-clock-ff');
   const elTimeBtn = rootEl.querySelector('#hud-time-btn');
   const elQualityBtns = Array.from(rootEl.querySelectorAll('.hud-q-btn'));
   const elSoundBtn = rootEl.querySelector('#hud-sound-btn');
@@ -232,6 +241,18 @@ export function createHUD(rootEl, callbacks = {}) {
   function setQualityUI(q) {
     elQualityBtns.forEach((b) => b.classList.toggle('active', b.dataset.q === q));
   }
+  elClockPause?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const paused = onTogglePauseClock();
+    elClockPause.textContent = paused ? '▶' : '⏸';
+    elClockPause.classList.toggle('active', paused);
+  });
+  elClockFF?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const ff = onToggleFastForward();
+    elClockFF.classList.toggle('active', ff);
+    elClockFF.textContent = ff ? '24×' : '⏩';
+  });
   elTimeBtn.addEventListener('click', (e) => { e.stopPropagation(); setTimeModeUI(onToggleDayNight()); });
   elQualityBtns.forEach((b) => b.addEventListener('click', (e) => { e.stopPropagation(); setQualityUI(b.dataset.q); onChangeQuality(b.dataset.q); }));
   elSoundBtn.addEventListener('click', (e) => { e.stopPropagation(); elSoundBtn.textContent = onToggleMute() ? 'SFX OFF' : 'SFX ON'; });
@@ -346,6 +367,15 @@ export function createHUD(rootEl, callbacks = {}) {
       mctx.lineWidth = Math.max(2, r.width * z);
       mctx.beginPath(); mctx.moveTo(tx(r.x1), tz(r.z1)); mctx.lineTo(tx(r.x2), tz(r.z2)); mctx.stroke();
     }
+    for (const f of FLYOVERS) {
+      const halfTot = f.flatLen * 0.5 + f.rampLen;
+      mctx.strokeStyle = '#f59e0b';
+      mctx.lineWidth = Math.max(4, f.w * z);
+      mctx.beginPath(); mctx.moveTo(tx(f.x - halfTot), tz(f.z)); mctx.lineTo(tx(f.x + halfTot), tz(f.z)); mctx.stroke();
+      mctx.strokeStyle = '#0f172a';
+      mctx.lineWidth = Math.max(2, (f.w - 6) * z);
+      mctx.beginPath(); mctx.moveTo(tx(f.x - halfTot), tz(f.z)); mctx.lineTo(tx(f.x + halfTot), tz(f.z)); mctx.stroke();
+    }
     for (const l of LANDMARKS) {
       mctx.fillStyle = l.color;
       mctx.beginPath(); mctx.arc(tx(l.x), tz(l.z), 4.2, 0, Math.PI * 2); mctx.fill();
@@ -374,8 +404,11 @@ export function createHUD(rootEl, callbacks = {}) {
     mctx.fill(); mctx.stroke(); mctx.restore();
   }
 
-  function update({ now, player, activeVehicle, nearbyVehicle, actionPrompt, vehicles, trafficDots, zone, timeMode }) {
+  function update({ now, player, activeVehicle, nearbyVehicle, actionPrompt, vehicles, trafficDots, zone, timeMode, timeText, phaseLabel }) {
     if (timeMode && timeMode !== lastMode) { lastMode = timeMode; setTimeModeUI(timeMode); }
+    if (timeText && elClock) {
+      elClock.textContent = phaseLabel ? `${timeText} • ${phaseLabel}` : timeText;
+    }
     frames++;
     if (now - lastFps > 500) {
       elFps.textContent = `${Math.round((frames * 1000) / (now - lastFps))} FPS`;

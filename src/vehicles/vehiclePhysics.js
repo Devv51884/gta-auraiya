@@ -114,13 +114,13 @@ export function createDrivableVehicle(scene, config) {
     state.x += vx * dt;
     state.z += vz * dt;
 
-    // Bridge elevation & stunt ramp launch gravity!
-    const groundY = collision.getGroundHeight(state.x, state.z);
-    if (state.y <= groundY + 0.08 && state.vy <= 0.1) {
-      const prevGround = collision.getGroundHeight(state.x - vx * dt, state.z - vz * dt);
+    // Dual-level Flyover / Bridge elevation & stunt ramp launch gravity!
+    const groundY = collision.getGroundHeight(state.x, state.z, state.y);
+    if (state.y <= groundY + 0.14 && state.vy <= 0.1) {
+      const prevGround = collision.getGroundHeight(state.x - vx * dt, state.z - vz * dt, state.y);
       const slope = (groundY - prevGround) / Math.max(0.001, dt);
       state.y = groundY;
-      state.vy = slope > 2.2 && state.speed > 10 ? Math.min(12.5, slope * 0.92) : 0;
+      state.vy = slope > 2.8 && state.speed > 12 ? Math.min(12.5, slope * 0.85) : 0;
       state.grounded = true;
     } else {
       state.vy -= 22 * dt;
@@ -134,7 +134,7 @@ export function createDrivableVehicle(scene, config) {
       }
     }
 
-    // Solid Box3 MTV push-out vs world buildings/railings/dispensers
+    // Solid Box3 MTV push-out vs world buildings/railings/dispensers (height-filtered!)
     const radius = Math.min(halfWidth, halfLength) * 0.96;
     const res = collision.resolveCircleMTV(state.x, state.z, radius, state.y, {
       onHit: (entry) => {
@@ -147,12 +147,12 @@ export function createDrivableVehicle(scene, config) {
       const impact = Math.abs(state.speed);
       state.x = res.x;
       state.z = res.z;
-      state.speed *= -0.22; // solid stop + slight bounce!
+      state.speed *= -0.22;
       if (impact > 9 && isPlayerDriving && callbacks.onImpact) callbacks.onImpact(impact);
     }
 
-    // Solid Vehicle-vs-Vehicle MTV separation
-    const vRes = collision.resolveAgainstVehicles(state.x, state.z, radius * 0.92, allVehicles, api);
+    // Solid Vehicle-vs-Vehicle MTV separation (respects flyover height!)
+    const vRes = collision.resolveAgainstVehicles(state.x, state.z, radius * 0.92, allVehicles, api, state.y);
     if (vRes.hit) {
       state.x = vRes.x;
       state.z = vRes.z;

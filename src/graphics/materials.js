@@ -93,30 +93,38 @@ function buildAsphaltPBR(maxAniso = 4, size = 256) {
       const nx = (x / size) * tau;
       const n = hash2D(x, y);
       const n2 = hash2D(x >> 1, y >> 1);
-      // Seamless multi-frequency damp asphalt patches (no sharp polka-dot circles!)
+      // Seamless multi-frequency damp/weathered asphalt patches (no sharp polka-dot circles!)
       const damp =
         0.5 +
         0.22 * Math.sin(nx * 2 + Math.cos(ny * 2)) +
         0.16 * Math.cos(ny * 3 - Math.sin(nx)) +
         0.12 * Math.sin(nx * 4 + ny * 3);
       const dampFactor = Math.max(0, Math.min(1, (damp - 0.58) * 2.2));
+      // Subtle weathered tar seam patches
+      const tar = Math.max(0, Math.sin(nx * 3 + ny * 5) * Math.cos(ny * 2 - nx));
+      const tarPatch = tar > 0.78 ? (tar - 0.78) * 2.4 : 0;
+      // Longitudinal tire-wear tracks along lane centers
+      const u = x / size;
+      const trackA = Math.exp(-Math.pow((u - 0.24) / 0.08, 2));
+      const trackB = Math.exp(-Math.pow((u - 0.76) / 0.08, 2));
+      const tireWear = Math.max(trackA, trackB) * 0.65;
       const grit = (n - 0.5) * 18 + (n2 - 0.5) * 12;
 
       const idx = (y * size + x) * 4;
-      const shade = Math.max(24, Math.min(92, Math.round(54 + grit - dampFactor * 12)));
-      ad[idx] = shade;
-      ad[idx + 1] = shade + 3;
-      ad[idx + 2] = shade + 8;
+      const shade = Math.max(20, Math.min(96, Math.round(58 + grit - dampFactor * 10 - tireWear * 11 - tarPatch * 16)));
+      ad[idx] = shade + 1;
+      ad[idx + 1] = shade + 2;
+      ad[idx + 2] = shade + 5;
       ad[idx + 3] = 255;
 
-      // Roughness ranges naturally from ~0.86 (dry aggregate) to ~0.48 (damp sheen)
-      const rVal = Math.max(118, Math.min(226, Math.round(212 + (n - 0.5) * 22 - dampFactor * 82)));
+      // Roughness ranges naturally from ~0.88 (dry aggregate) to ~0.46 (polished tire track/tar)
+      const rVal = Math.max(108, Math.min(230, Math.round(216 + (n - 0.5) * 20 - dampFactor * 68 - tireWear * 38 - tarPatch * 54)));
       rd[idx] = rVal;
       rd[idx + 1] = rVal;
       rd[idx + 2] = rVal;
       rd[idx + 3] = 255;
 
-      heights[y * size + x] = 0.45 + n * 0.35 + n2 * 0.2 - dampFactor * 0.1;
+      heights[y * size + x] = 0.48 + n * 0.32 + n2 * 0.18 - tireWear * 0.09 - tarPatch * 0.04;
     }
   }
   actx.putImageData(aImg, 0, 0);
@@ -124,7 +132,7 @@ function buildAsphaltPBR(maxAniso = 4, size = 256) {
 
   return {
     map: finalizeTexture(albedoC, true, 1, 1, maxAniso),
-    normalMap: heightToNormalTexture(heights, size, 1.35, 1, 1, maxAniso),
+    normalMap: heightToNormalTexture(heights, size, 1.4, 1, 1, maxAniso),
     roughnessMap: finalizeTexture(roughC, false, 1, 1, maxAniso),
   };
 }
@@ -490,6 +498,9 @@ export function createMaterialLibrary(renderer) {
     emissiveRegistry.headlights.forEach((m) => {
       m.emissiveIntensity = 0.45 + n * 3.1;
     });
+    emissiveRegistry.taillights.forEach((m) => {
+      m.emissiveIntensity = 0.35 + n * 2.2;
+    });
   }
 
   return {
@@ -844,4 +855,64 @@ export function createSpeedBreakerTexture(maxAniso = 4) {
     ctx.fillRect(i * 32, 0, 32, 64);
   }
   return finalizeTexture(c, true, 1, 1, maxAniso);
+}
+
+/**
+ * Procedural Dusty Sandy Indian Road Shoulder ("kacchi patri") PBR set
+ */
+export function createKacchiPatriPBR(maxAniso = 4, size = 256) {
+  const albedoC = createCanvas(size);
+  const roughC = createCanvas(size);
+  const actx = albedoC.getContext('2d');
+  const rctx = roughC.getContext('2d');
+  const heights = new Float32Array(size * size);
+
+  actx.fillStyle = '#a88f69';
+  actx.fillRect(0, 0, size, size);
+  rctx.fillStyle = '#efefef';
+  rctx.fillRect(0, 0, size, size);
+
+  const aImg = actx.getImageData(0, 0, size, size);
+  const ad = aImg.data;
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const n = hash2D(x, y);
+      const pebble = hash2D(x >> 2, y >> 2);
+      const idx = (y * size + x) * 4;
+      const d = (n - 0.5) * 26 + (pebble - 0.5) * 18;
+      ad[idx] = Math.max(96, Math.min(204, Math.round(166 + d)));
+      ad[idx + 1] = Math.max(76, Math.min(182, Math.round(140 + d * 0.9)));
+      ad[idx + 2] = Math.max(52, Math.min(140, Math.round(100 + d * 0.72)));
+      ad[idx + 3] = 255;
+      heights[y * size + x] = 0.45 + n * 0.35 + pebble * 0.2;
+    }
+  }
+  actx.putImageData(aImg, 0, 0);
+
+  return {
+    map: finalizeTexture(albedoC, true, 10, 1, maxAniso),
+    normalMap: heightToNormalTexture(heights, size, 1.8, 10, 1, maxAniso),
+    roughnessMap: finalizeTexture(roughC, false, 10, 1, maxAniso),
+  };
+}
+
+/**
+ * Weathered Yellow-Black Concrete Kerb / Median Stripe Texture
+ */
+export function createYellowBlackKerbTexture(maxAniso = 4, repeatX = 8) {
+  const c = createCanvas(256);
+  c.height = 64;
+  const ctx = c.getContext('2d');
+  for (let i = 0; i < 4; i++) {
+    ctx.fillStyle = i % 2 === 0 ? '#eab308' : '#1f2937';
+    ctx.fillRect(i * 64, 0, 64, 64);
+  }
+  // Subtle road dust grime at bottom edge
+  const g = ctx.createLinearGradient(0, 0, 0, 64);
+  g.addColorStop(0, 'rgba(255,255,255,0.06)');
+  g.addColorStop(0.65, 'rgba(120,95,62,0.0)');
+  g.addColorStop(1, 'rgba(110,88,58,0.42)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 256, 64);
+  return finalizeTexture(c, true, repeatX, 1, maxAniso);
 }

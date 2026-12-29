@@ -199,6 +199,27 @@ body {
   color: #bae6fd;
 }
 
+.hud-clock-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(250, 204, 21, 0.35);
+  color: #fde68a;
+  font-size: 10px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.hud-clock-btn.active {
+  background: rgba(245, 158, 11, 0.32);
+  border-color: #fbbf24;
+  color: #fef08a;
+}
+
 .hud-quality-group {
   display: inline-flex;
   align-items: center;
